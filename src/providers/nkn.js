@@ -84,4 +84,30 @@ export class NknProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 20), window_secs: windowSecs };
   }
+
+  /** Session op: connect → return this node's NKN address so the requester's
+   *  own nkn-sdk client can reach it. NKN clients dial outbound only, so a
+   *  NAT'd node is still reachable through the relay mesh. */
+  async serve(op) {
+    if (op === 'connect') {
+      let addr = this.wallet;
+      if (!addr) {
+        try {
+          const res = await fetch(this.api, { signal: AbortSignal.timeout(5000) });
+          const state = await res.json();
+          const s = state?.currNodeState || state?.node || state || {};
+          addr = s.address || s.beneficiaryAddr || s.publicKey || s.pubkey || '';
+        } catch (e) {
+          throw new Error(`nknd unreachable: ${e.message}`);
+        }
+      }
+      if (!addr) throw new Error('nknd address unavailable');
+      return {
+        result: { nkn_addr: addr, note: 'dial this address with nkn-sdk multiclient' },
+        units: { sessions: 1 },
+        upstream_refs: [`nkn:${addr}`],
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

@@ -18,6 +18,8 @@ import { probeCapabilities } from './metering/probe.js';
 import { meterAll } from './metering/meter.js';
 import { getProtocolClaimant } from './providers/address.js';
 import { pinArtifact } from './btfs.js';
+import { buildOffers } from './offers.js';
+import { SessionManager } from './session.js';
 
 const TAG = 'volunteer';
 const te = new TextEncoder();
@@ -83,6 +85,7 @@ export function buildRegister(meta) {
     networks: meta.networks || ['widespread'],
     claimant: meta.claimant || '',
     resources: meta.resources || {},
+    offers: meta.offers || [],     // signed provider-priced resource offers
     ts: Math.floor(Date.now() / 1000),
   };
 }
@@ -281,6 +284,8 @@ export async function runVolunteer(cfg = {}) {
   ])].sort((a, b) => a - b);
 
   const capabilities = cfg.capabilities || await probeCapabilities();
+  const offers = cfg.offers || await buildOffers(providers, identity);
+  if (offers.length) log(TAG, `publishing ${offers.length} resource offer(s)`);
   const registerMsg = buildRegister({
     volunteerId: identity.volunteerId,
     did: identity.did,
@@ -290,6 +295,11 @@ export async function runVolunteer(cfg = {}) {
     capabilities,
     claimant,
     resources: capabilities,
+    offers,
+  });
+  const sessions = new SessionManager({
+    providers, identity,
+    bridgeBase: cfg.bridgeBase || process.env.WIDESPREAD_BRIDGE_URL,
   });
   const ctx = { providers, qvac, cfg };
 
@@ -313,6 +323,9 @@ export async function runVolunteer(cfg = {}) {
     ws.onmessage = async (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      if (typeof msg.type === 'string' && msg.type.startsWith('SESSION_')) {
+        return sessions.handle(msg, (m) => send(ws, m));
+      }
       if (msg.type !== 'JOB_DISPATCH') return;
       // requestHash arrives as a JSON *string* — parse to the payload object.
       let payload = msg.payload ?? msg.requestHash ?? {};

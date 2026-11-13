@@ -89,4 +89,27 @@ export class InfernetProvider extends GenericProcessProvider {
     if (!listedJobs) out.challenge_only = true; // no verifiable job count
     return out;
   }
+
+  /** Session op: job → POST the Infernet node's job endpoint. The returned
+   *  job id is the upstream ref; results are polled on the same API. */
+  async serve(op, params = {}) {
+    if (op === 'job' || op === 'infer') {
+      const body = params.job || { containers: params.containers, input: params.input };
+      const res = await fetch(`${this.api}/api/jobs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) throw new Error(`job submit: HTTP ${res.status}`);
+      const out = await res.json().catch(() => ({}));
+      const id = out?.job_id || out?.id;
+      return {
+        result: out,
+        units: { jobs: 1 },
+        upstream_refs: id ? [`infernet-job:${id}`] : [],
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

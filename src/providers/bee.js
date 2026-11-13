@@ -91,4 +91,36 @@ export class BeeProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 60), window_secs: windowSecs };
   }
+
+  /** Session ops: store(data_b64)→swarm ref, fetch(ref)→data.
+   *  Upload needs a usable postage batch — honest error when the node has
+   *  none (light nodes can't upload). */
+  async serve(op, params = {}) {
+    if (op === 'store') {
+      const bytes = Buffer.from(params.data_b64 || '', 'base64');
+      if (!bytes.length) throw new Error('store: data_b64 required');
+      const headers = { 'content-type': 'application/octet-stream' };
+      if (params.batch_id) headers['swarm-postage-batch-id'] = params.batch_id;
+      const res = await fetch(`${this.api}/bzz`, {
+        method: 'POST', headers, body: bytes, signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) throw new Error(`bzz upload: HTTP ${res.status} ${await res.text().catch(() => '')}`.slice(0, 300));
+      const out = await res.json();
+      const ref = out.reference || out.Reference;
+      return { result: { reference: ref }, units: { bytes_stored: bytes.length }, upstream_refs: [`bee:${ref}`] };
+    }
+    if (op === 'fetch') {
+      const ref = params.ref || params.reference;
+      if (!ref) throw new Error('fetch: ref required');
+      const res = await fetch(`${this.api}/bzz/${encodeURIComponent(ref)}`, { signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error(`bzz fetch: HTTP ${res.status}`);
+      const data = Buffer.from(await res.arrayBuffer());
+      return {
+        result: { reference: ref, data_b64: data.toString('base64') },
+        units: { bytes_served: data.length },
+        upstream_refs: [`bee:${ref}`],
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

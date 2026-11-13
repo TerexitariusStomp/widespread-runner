@@ -91,4 +91,32 @@ export class GaianetProvider extends GenericProcessProvider {
     if (this.challengeOnly) out.challenge_only = true;
     return out;
   }
+
+  /** Session op: infer → OpenAI-compatible /v1/chat/completions against the
+   *  local GaiaNet API. Tokens metered from the response's own usage. */
+  async serve(op, params = {}) {
+    if (op !== 'infer') throw new Error(`serve('${op}') unsupported`);
+    const res = await fetch(`${this.api}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: params.model || 'default',
+        messages: params.messages || [{ role: 'user', content: params.prompt || '' }],
+        max_tokens: params.max_tokens,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(params.timeout_ms || 120000),
+    });
+    if (!res.ok) throw new Error(`completions: HTTP ${res.status}`);
+    const out = await res.json();
+    const usage = out?.usage || {};
+    return {
+      result: { output: out?.choices?.[0]?.message?.content ?? '', model: out?.model },
+      units: {
+        tokens: Number(usage.total_tokens ?? usage.completion_tokens ?? 0),
+        requests: 1,
+      },
+      upstream_refs: this.nodeId ? [`gaianet:${this.nodeId}`] : [],
+    };
+  }
 }

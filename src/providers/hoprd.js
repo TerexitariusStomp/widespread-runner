@@ -100,4 +100,20 @@ export class HoprdProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 60), window_secs: windowSecs };
   }
+
+  /** Session op: connect → return this node's HOPR peer id so the requester
+   *  can reach it through its own hoprd/mixnet client. */
+  async serve(op) {
+    if (op === 'connect') {
+      const addr = await this._api('/api/v3/account/addresses');
+      const peer = addr?.hopr || addr?.peerId || addr?.native;
+      if (!peer) throw new Error('hoprd address unavailable');
+      return {
+        result: { peer_id: peer, note: 'route through your own hoprd client to this peer' },
+        units: { sessions: 1 },
+        upstream_refs: [`hopr:${peer}`],
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

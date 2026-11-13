@@ -117,4 +117,34 @@ export class AutonomiProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 60), window_secs: windowSecs };
   }
+
+  /** Session ops via the antd local client (optional dep — operator runs
+   *  `ant node` + installs @withautonomi/antd; WIDESPREAD_ANTD_URL overrides
+   *  the default :8082). store → public address; fetch → bytes. */
+  async serve(op, params = {}) {
+    let client;
+    try {
+      const mod = await import('@withautonomi/antd').catch(() => null);
+      if (!mod?.createClient) throw new Error('not installed');
+      client = mod.createClient({ baseUrl: process.env.WIDESPREAD_ANTD_URL || 'http://127.0.0.1:8082' });
+    } catch (e) {
+      throw new Error(`antd client unavailable (install @withautonomi/antd, run antd): ${e.message}`.slice(0, 200));
+    }
+    if (op === 'store') {
+      const data = Buffer.from(params.data_b64 || '', 'base64');
+      if (!data.length) throw new Error('store: data_b64 required');
+      const out = await client.dataPutPublic(data);
+      const addr = out?.address || out?.public_address;
+      if (!addr) throw new Error('antd put returned no address');
+      return { result: { address: addr }, units: { bytes_stored: data.length }, upstream_refs: [`ant:${addr}`] };
+    }
+    if (op === 'fetch') {
+      const addr = params.address;
+      if (!addr) throw new Error('fetch: address required');
+      const data = await client.dataGetPublic(addr);
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      return { result: { address: addr, data_b64: bytes.toString('base64') }, units: { bytes_served: bytes.length }, upstream_refs: [`ant:${addr}`] };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

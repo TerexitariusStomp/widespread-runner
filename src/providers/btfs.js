@@ -117,6 +117,35 @@ export class BtfsStorageProvider extends GenericProcessProvider {
   async pinByCid(cid) { return this.client.pinAdd(cid); }
   async retrieveFile(cid) { return this.client.cat(cid); }
 
+  /** Session ops: store(data_b64)→cid, fetch(cid)→data, pin(cid)→ok.
+   *  Every op meters real bytes and returns the CID as an upstream ref. */
+  async serve(op, params = {}) {
+    if (op === 'store') {
+      const bytes = Buffer.from(params.data_b64 || '', 'base64');
+      if (!bytes.length) throw new Error('store: data_b64 required');
+      const blob = new Blob([bytes]);
+      const cid = await this.client.add(blob, { pin: params.pin !== false });
+      const hash = cid.Hash || cid.hash || cid;
+      return { result: { cid: String(hash) }, units: { bytes_stored: bytes.length }, upstream_refs: [`btfs:${hash}`] };
+    }
+    if (op === 'fetch') {
+      if (!params.cid) throw new Error('fetch: cid required');
+      const data = await this.client.cat(params.cid);
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      return {
+        result: { cid: params.cid, data_b64: bytes.toString('base64') },
+        units: { bytes_served: bytes.length },
+        upstream_refs: [`btfs:${params.cid}`],
+      };
+    }
+    if (op === 'pin') {
+      if (!params.cid) throw new Error('pin: cid required');
+      await this.client.pinAdd(params.cid);
+      return { result: { cid: params.cid, pinned: true }, units: {}, upstream_refs: [`btfs:${params.cid}`] };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
+
   /**
    * Real storage meter from the local BTFS API:
    *   /stats/bw  → cumulative bandwidth counters

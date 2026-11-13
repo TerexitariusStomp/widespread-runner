@@ -89,4 +89,27 @@ export class ArweaveProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 20), window_secs: windowSecs };
   }
+
+  /** Session ops: fetch(txid) → data from the local gateway. store is
+   *  honestly unsupported — permanent storage spends wallet AR, and the
+   *  runner never holds keys (requesters upload through their own wallet
+   *  or use a funding address they control). */
+  async serve(op, params = {}) {
+    if (op === 'fetch') {
+      const txid = params.txid;
+      if (!txid || !/^[A-Za-z0-9_-]{20,}$/.test(txid)) throw new Error('fetch: valid txid required');
+      const res = await fetch(`${this.api}/${txid}`, { signal: AbortSignal.timeout(60000) });
+      if (!res.ok) throw new Error(`fetch ${txid}: HTTP ${res.status}`);
+      const data = Buffer.from(await res.arrayBuffer());
+      return {
+        result: { txid, data_b64: data.toString('base64') },
+        units: { bytes_served: data.length },
+        upstream_refs: [`arweave:${txid}`],
+      };
+    }
+    if (op === 'store') {
+      throw new Error('store unsupported on arweave: uploads spend wallet AR and the runner holds no keys — use fetch or a funded funding address');
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

@@ -104,4 +104,45 @@ export class MysteriumProvider extends GenericProcessProvider {
       window_secs: windowSecs,
     };
   }
+
+  /**
+   * Session ops — bandwidth is consumed through the native Mysterium
+   * protocol: `connect` returns the node's provider identity + service
+   * descriptor so the requester's own myst client can open a session;
+   * `sessions` reports live session counters (the billable meter is the
+   * daemon's own accounting, corroborated by session refs).
+   */
+  async serve(op /*, params */) {
+    if (op === 'connect') {
+      const ident = await this._teq('/identities/current').catch(() => null);
+      const services = await this._teq('/services').catch(() => []);
+      const list = Array.isArray(services) ? services : services?.services || [];
+      const svc = list[0] || {};
+      if (!svc.id && !svc.provider_id && !ident?.id) {
+        throw new Error('myst node has no advertised service');
+      }
+      const providerId = svc.provider_id || svc.providerId || ident?.id;
+      return {
+        result: {
+          provider_id: providerId,
+          service_type: svc.type || 'wireguard',
+          proposal: svc.proposal || svc,
+          note: 'open the session with a native mysterium client against this provider id',
+        },
+        units: { sessions: 1 },
+        upstream_refs: providerId ? [`mysterium:${providerId}`] : [],
+      };
+    }
+    if (op === 'sessions') {
+      const data = await this._teq('/sessions');
+      const list = Array.isArray(data) ? data : data?.sessions || [];
+      const ids = list.map((s) => s.id || s.session_id).filter(Boolean);
+      return {
+        result: { sessions: ids },
+        units: {},
+        upstream_refs: ids.slice(0, 20).map((id) => `mysterium:${id}`),
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

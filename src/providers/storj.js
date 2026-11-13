@@ -96,4 +96,16 @@ export class StorjProvider extends GenericProcessProvider {
       ...(disqualified ? { disqualified_satellites: disqualified } : {}),
     };
   }
+
+  /** Storj can't be asked to store arbitrary requester data — uploads are
+   *  satellite-mediated through an S3-compatible gateway. Until the serve()
+   *  adapter speaks S3, this provider honestly offers nothing (the metered
+   *  storage units still flow into receipts). */
+  offerSpec() {
+    return null;
+  }
+
+  async serve(op) {
+    throw new Error('storj request-serving not wired — uploads are satellite-mediated via S3 gateway (see ROADMAP)');
+  }
 }

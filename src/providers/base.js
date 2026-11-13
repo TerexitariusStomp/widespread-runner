@@ -219,6 +219,34 @@ export class GenericProcessProvider {
     return null;
   }
 
+  /**
+   * What this node can sell on-request. Default offers the resource kind
+   * with the kind's default unit — operators price via WIDESPREAD_OFFER_*.
+   * challengeOnly providers return null (no on-request serving).
+   * Subclasses override for endpoint hints, terms, or a `tee` flag.
+   */
+  offerSpec() {
+    // Only providers that actually override serve() may advertise — the
+    // base serve() always throws, so offering without a real adapter would
+    // accept sessions then fail every call (fabricated serving).
+    if (this.challengeOnly || !this.resourceKind) return null;
+    if (this.serve === GenericProcessProvider.prototype.serve) return null;
+    return { kind: this.resourceKind };
+  }
+
+  /**
+   * Serve one requester op inside a session. Subclasses override.
+   * @returns {Promise<{result: any, units?: Record<string,number>, upstream_refs?: string[]}>}
+   */
+  async serve(op /*, params, ctx */) {
+    throw new Error(`${this.name}: serve('${op}') unsupported`);
+  }
+
+  /** Optional ingress hint returned in SESSION_ACCEPTED. */
+  serveEndpointHint() {
+    return null;
+  }
+
   uptimeSecs() {
     return this.startedAt ? Math.floor((Date.now() - this.startedAt) / 1000) : 0;
   }

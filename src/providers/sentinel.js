@@ -117,4 +117,18 @@ export class SentinelProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs.slice(0, 60), window_secs: windowSecs };
   }
+
+  /** Session op: connect → return this node's Sentinel address so the
+   *  requester's own dVPN client can subscribe a session to it. */
+  async serve(op) {
+    if (op === 'connect') {
+      if (!this.nodeAddr) throw new Error('WIDESPREAD_SENTINEL_NODE_ADDR not set');
+      return {
+        result: { node_addr: this.nodeAddr, note: 'open a session with a sentinel client against this node address' },
+        units: { sessions: 1 },
+        upstream_refs: [`sentinel:${this.nodeAddr}`],
+      };
+    }
+    throw new Error(`serve('${op}') unsupported`);
+  }
 }

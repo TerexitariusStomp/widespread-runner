@@ -50,6 +50,27 @@ export async function createQvacProvider(config = {}) {
       return layer.handleInferenceRequest(request);
     },
 
+    offerSpec() {
+      return { kind: 'inference', unit: 'tokens' };
+    },
+
+    async serve(op, params = {}) {
+      if (op === 'infer') {
+        const out = await this.infer({
+          id: params.id || `sess-${Date.now()}`,
+          prompt: params.prompt || params.messages?.at(-1)?.content || '',
+          maxTokens: params.max_tokens || params.maxTokens,
+        });
+        const tokens = out?.usage?.total_tokens ?? out?.total_tokens ?? 0;
+        return {
+          result: out,
+          units: { ...(tokens ? { tokens } : {}), requests: 1 },
+          upstream_refs: out?.receipt_id ? [`qvac:${out.receipt_id}`] : [],
+        };
+      }
+      throw new Error(`serve('${op}') unsupported`);
+    },
+
     /** PoI receipt count + engine liveness — no fabricated tokens. */
     async metrics() {
       // Probe engine availability once (cached) — absent dep → offline.
