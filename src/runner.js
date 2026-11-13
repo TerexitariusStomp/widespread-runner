@@ -10,12 +10,13 @@
 import Docker from 'dockerode';
 import { createHash, randomUUID } from 'node:crypto';
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const docker = new Docker();
 
-const CFG = {
-  bridgeBase: process.env.BRIDGE_BASE || 'https://slopcash-bridge.hardwoodstablecoin.workers.dev',
+export const CFG = {
+  bridgeBase: process.env.BRIDGE_BASE || 'https://widespread-bridge.widespread.workers.dev',
   forgeBase: process.env.FORGE_BASE || 'https://code.widespread.fyi',
   workDir: process.env.WORK_DIR || '/tmp/widespread-runs',
   image: process.env.SANDBOX_IMAGE || 'widespread-sandbox:latest',
@@ -33,7 +34,7 @@ const log = (...a) => console.log(`[${new Date().toISOString()}]`, ...a);
 
 // --- Bounty discovery -----------------------------------------------------
 
-async function fetchBounties() {
+export async function fetchBounties() {
   const res = await fetch(`${CFG.bridgeBase}/api/bounties`);
   if (!res.ok) throw new Error(`bounties: HTTP ${res.status}`);
   const data = await res.json();
@@ -44,7 +45,7 @@ async function fetchBounties() {
 
 // --- Sandboxed execution --------------------------------------------------
 
-async function runInSandbox(taskId, repoUrl, spec) {
+export async function runInSandbox(taskId, repoUrl, spec) {
   const runDir = join(CFG.workDir, taskId);
   await mkdir(runDir, { recursive: true });
 
@@ -197,8 +198,42 @@ async function tick() {
   }
 }
 
-log('widespread-runner starting');
-log(`bridge=${CFG.bridgeBase} forge=${CFG.forgeBase} image=${CFG.image}`);
-await mkdir(CFG.workDir, { recursive: true });
-await tick();
-setInterval(tick, CFG.pollMs);
+// --- Entry ----------------------------------------------------------------
+// Modes (all default to the original bounty loop):
+//   node src/runner.js               → bounty loop (unchanged)
+//   node src/runner.js --volunteer   → coordinator WS volunteer
+//   node src/runner.js --providers   → provider registry status table
+//   node src/runner.js --widespread  → feed poll → artifact/receipt claims
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1]);
+
+if (isMain) {
+  const args = new Set(process.argv.slice(2));
+
+  if (args.has('--providers')) {
+    const { listProviders } = await import('./providers/registry.js');
+    console.table(listProviders());
+  } else if (args.has('--volunteer') || args.has('--widespread')) {
+    const { buildProviders } = await import('./providers/registry.js');
+    const providers = await buildProviders();
+    for (const p of providers) {
+      await p.init?.().catch((e) => log(`provider ${p.name} init: ${e.message}`));
+      if (p.init && !p.running && p.mode !== 'api') {
+        await p.start?.().catch(() => {});
+      }
+    }
+    if (args.has('--volunteer')) {
+      const { runVolunteer } = await import('./volunteer.js');
+      await runVolunteer({ providers });
+    } else {
+      const { runWidespread } = await import('./widespread.js');
+      await runWidespread({ providers });
+    }
+  } else {
+    log('widespread-runner starting');
+    log(`bridge=${CFG.bridgeBase} forge=${CFG.forgeBase} image=${CFG.image}`);
+    await mkdir(CFG.workDir, { recursive: true });
+    await tick();
+    setInterval(tick, CFG.pollMs);
+  }
+}

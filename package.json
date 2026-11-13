@@ -13,5 +13,8 @@
   "dependencies": {
     "dockerode": "^4.0.0",
     "@noble/ed25519": "^2.1.0"
+  },
+  "optionalDependencies": {
+    "@wllama/wllama": "^3.13.0"
   }
 }
