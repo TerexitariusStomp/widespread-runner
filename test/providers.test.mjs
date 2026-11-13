@@ -21,6 +21,12 @@ import { SpheronProvider } from '../src/providers/spheron.js';
 import { InfernetProvider } from '../src/providers/infernet.js';
 import { FilecoinPdpProvider } from '../src/providers/filecoin-pdp.js';
 import { NetmindProvider } from '../src/providers/netmind.js';
+import { BeeProvider } from '../src/providers/bee.js';
+import { AutonomiProvider } from '../src/providers/autonomi.js';
+import { AkashProvider } from '../src/providers/akash.js';
+import { ArweaveProvider } from '../src/providers/arweave.js';
+import { GaianetProvider } from '../src/providers/gaianet.js';
+import { NknProvider } from '../src/providers/nkn.js';
 import { getProtocolPayoutAddress, getProtocolClaimant, DEFAULT_PROTOCOL_PAYOUT_ADDRESS } from '../src/providers/address.js';
 
 const REQUIRED = ['name', 'taskType', 'resource_kind', 'mode', 'meter_kind', 'upstream_ref_kind', 'status', 'enabled'];
@@ -394,4 +400,127 @@ test('netmind metrics() fails honestly unconfigured', async () => {
   assert.equal(m1.ok, false);
   const m2 = await new NetmindProvider({ apiKey: 'k', nodeName: '' }).metrics();
   assert.equal(m2.ok, false);
+});
+
+test('bee metrics() reads cheques + reserve state', async () => {
+  const restore = stubFetch({
+    'GET http://bee.test/addresses': { status: 200, body: { overlay: 'aabbcc', chequebook: '0xcb' } },
+    'GET http://bee.test/chequebook/cheque': { status: 200, body: { lastcheques: [
+      { peer: 'p1', lastreceived: { payout: '100' }, uncashed: '50' },
+      { peer: 'p2', lastreceived: { payout: '25' }, uncashed: '0' },
+    ] } },
+    'GET http://bee.test/reservestate': { status: 200, body: { storageRadius: 8, capacity: 1000 } },
+  });
+  try {
+    const p = new BeeProvider({ api: 'http://bee.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.cheque_peers, 2);
+    assert.equal(m.units.cheque_payout, 125);
+    assert.equal(m.units.cheque_uncashed, 50);
+    assert.equal(m.units.storage_radius, 8);
+    assert.ok(m.upstream_refs.includes('bee:aabbcc'));
+    assert.ok(m.upstream_refs.includes('bee-peer:p1'));
+  } finally { restore(); }
+});
+
+test('bee metrics() fails honestly when the node is down', async () => {
+  const m = await new BeeProvider({ api: 'http://127.0.0.1:1' }).metrics();
+  assert.equal(m.ok, false);
+});
+
+test('akash metrics() reads the public provider status', async () => {
+  const restore = stubFetch({
+    'GET http://akash.test/status': { status: 200, body: {
+      address: 'akash1xyz',
+      cluster: { leases: { active: 3, pending: 1 }, inventory: { cpu: { active: 12 }, gpu: { active: 2 } } },
+      bidengine: { orders: 5 },
+    } },
+  });
+  try {
+    const p = new AkashProvider({ providerUrl: 'http://akash.test', address: 'akash1mine' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.active_leases, 3);
+    assert.equal(m.units.pending_leases, 1);
+    assert.equal(m.units.cpu_active, 12);
+    assert.equal(m.units.bid_orders, 5);
+    assert.ok(m.upstream_refs.includes('akash:akash1mine'));
+    assert.ok(m.upstream_refs.includes('akash:akash1xyz'));
+  } finally { restore(); }
+});
+
+test('akash metrics() fails honestly unconfigured', async () => {
+  const m = await new AkashProvider({ providerUrl: '' }).metrics();
+  assert.equal(m.ok, false);
+});
+
+test('arweave metrics() reads node info + prometheus', async () => {
+  const restore = stubFetch({
+    'GET http://ar.test/info': { status: 200, body: { height: 1500000, peers: 42, current: 'blockhash123' } },
+    'GET http://ar.test/metrics': { status: 200, body: 'arweave_storage_bytes 777\narweave_network_tx_bytes 99\n' },
+  });
+  try {
+    const p = new ArweaveProvider({ api: 'http://ar.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.height, 1500000);
+    assert.equal(m.units.peers, 42);
+    assert.equal(m.units.bytes_stored, 777);
+    assert.ok(m.upstream_refs.includes('arweave:blockhash123'));
+  } finally { restore(); }
+});
+
+test('arweave metrics() fails honestly when the node is down', async () => {
+  const m = await new ArweaveProvider({ api: 'http://127.0.0.1:1' }).metrics();
+  assert.equal(m.ok, false);
+});
+
+test('gaianet metrics() reports serving + challenge_only', async () => {
+  const restore = stubFetch({
+    'GET http://gaia.test/v1/models': { status: 200, body: { data: [{ id: 'llama-8b' }] } },
+  });
+  try {
+    const p = new GaianetProvider({ api: 'http://gaia.test', nodeId: 'node-abc', cli: 'gaianet-nonexistent' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.serving, 1);
+    assert.equal(m.units.models, 1);
+    assert.equal(m.challenge_only, true);
+    assert.ok(m.upstream_refs.includes('gaianet:node-abc'));
+    assert.ok(m.upstream_refs.includes('gaianet-model:llama-8b'));
+  } finally { restore(); }
+});
+
+test('gaianet metrics() fails honestly when node is absent', async () => {
+  const p = new GaianetProvider({ api: 'http://127.0.0.1:1', nodeId: '', cli: 'gaianet-nonexistent' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('nkn metrics() reads the nknd dashboard', async () => {
+  const restore = stubFetch({
+    'GET http://nkn.test': { status: 200, body: { currNodeState: { syncState: 'PersistFinished', neighborCount: 12, height: 999, publicKey: 'pk1' } } },
+  });
+  try {
+    const p = new NknProvider({ api: 'http://nkn.test', wallet: 'NKNwallet1' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.running, 1);
+    assert.equal(m.units.relay_peers, 12);
+    assert.equal(m.units.height, 999);
+    assert.ok(m.upstream_refs.includes('nkn:NKNwallet1'));
+    assert.ok(m.upstream_refs.includes('nkn:pk1'));
+  } finally { restore(); }
+});
+
+test('nkn metrics() fails honestly when dashboard is down', async () => {
+  const m = await new NknProvider({ api: 'http://127.0.0.1:1', wallet: '' }).metrics();
+  assert.equal(m.ok, false);
+});
+
+test('autonomi metrics() fails honestly when antctl is absent', async () => {
+  const p = new AutonomiProvider({ cli: 'antctl-nonexistent-xyz', rewardsAddress: '' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
 });

@@ -140,6 +140,49 @@ export const PROVIDER_DEFS = [
     meter_kind: 'netmind-machines-api', upstream_ref_kind: 'node_name',
     status: 'shipped', enabled: true, // needs WIDESPREAD_NETMIND_API_KEY + _NODE
   },
+  {
+    name: 'bee', taskType: 412, resource_kind: 'storage',
+    mode: 'process', binary: 'bee',
+    dockerImage: null, imageEnv: 'WIDESPREAD_BEE_IMAGE', // ethersphere/bee, digest-pinned
+    dockerArgs: ['-p', '127.0.0.1:1633:1633', '-p', '1634:1634'],
+    meter_kind: 'bee-api:1633', upstream_ref_kind: 'overlay+cheque_ids',
+    status: 'shipped', enabled: true,
+  },
+  {
+    name: 'autonomi', taskType: 412, resource_kind: 'storage',
+    mode: 'process', binary: 'antctl',
+    meter_kind: 'antctl-status+metrics', upstream_ref_kind: 'peer_ids',
+    status: 'shipped', enabled: true,
+  },
+  {
+    name: 'akash', taskType: 410, resource_kind: 'compute',
+    mode: 'api',
+    meter_kind: 'provider-status:8443', upstream_ref_kind: 'provider_addr',
+    status: 'shipped', enabled: true, // needs WIDESPREAD_AKASH_PROVIDER_URL
+  },
+  {
+    name: 'arweave', taskType: 412, resource_kind: 'storage',
+    mode: 'process', binary: 'arweave',
+    dockerImage: null, imageEnv: 'WIDESPREAD_ARWEAVE_IMAGE',
+    dockerArgs: ['-p', '127.0.0.1:1984:1984'],
+    meter_kind: 'arweave-api:1984', upstream_ref_kind: 'block+wallet_ids',
+    status: 'shipped', enabled: true,
+  },
+  {
+    name: 'gaianet', taskType: 402, resource_kind: 'inference',
+    mode: 'process', binary: 'gaianet',
+    meter_kind: 'gaianet-info+models', upstream_ref_kind: 'node_id',
+    challengeOnly: true, // request counters are domain-console telemetry
+    status: 'shipped', enabled: true,
+  },
+  {
+    name: 'nkn', taskType: 411, resource_kind: 'bandwidth',
+    mode: 'process', binary: 'nknd',
+    dockerImage: null, imageEnv: 'WIDESPREAD_NKN_IMAGE',
+    dockerArgs: ['-p', '127.0.0.1:30003:30003', '-p', '30001:30001', '-p', '30002:30002'],
+    meter_kind: 'nknd-dashboard:30003', upstream_ref_kind: 'pubkey+addr',
+    status: 'shipped', enabled: true,
+  },
 ];
 
 const CUSTOM_BUILDERS = {
@@ -177,6 +220,18 @@ const CUSTOM_BUILDERS = {
     new (await import('./filecoin-pdp.js')).FilecoinPdpProvider(opts),
   netmind: async (def, opts) =>
     new (await import('./netmind.js')).NetmindProvider(opts),
+  bee: async (def, opts) =>
+    new (await import('./bee.js')).BeeProvider(opts),
+  autonomi: async (def, opts) =>
+    new (await import('./autonomi.js')).AutonomiProvider(opts),
+  akash: async (def, opts) =>
+    new (await import('./akash.js')).AkashProvider(opts),
+  arweave: async (def, opts) =>
+    new (await import('./arweave.js')).ArweaveProvider(opts),
+  gaianet: async (def, opts) =>
+    new (await import('./gaianet.js')).GaianetProvider(opts),
+  nkn: async (def, opts) =>
+    new (await import('./nkn.js')).NknProvider(opts),
 };
 
 /**

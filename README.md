@@ -60,6 +60,12 @@ cannot attest new commits.
 | infernet | 402 | inference | `:4000` health/info/jobs | shipped |
 | filecoin-pdp | 412 | storage | configured PDP proof endpoint | shipped |
 | netmind | 410 | compute | account machines API (`WIDESPREAD_NETMIND_API_KEY` + `_NODE`) | shipped |
+| bee | 412 | storage | bee `:1633` chequebook + reserve state | shipped |
+| autonomi | 412 | storage | `antctl status` + metrics server | shipped |
+| akash | 410 | compute | provider `:8443/status` | shipped |
+| arweave | 412 | storage | `:1984` info + prometheus | shipped |
+| gaianet | 402 | inference | `gaianet info` + `:8080/v1/models` (`challenge_only`) | shipped |
+| nkn | 411 | bandwidth | nknd dashboard `:30003` | shipped |
 
 Every `metrics()` fails honestly — unreachable daemons return
 `{ok:false, error}`, never fabricated units. Operator-side setup per
@@ -105,7 +111,7 @@ result-proof format). REGISTER carries `sig` = Ed25519 over
 | `WIDESPREAD_POLL_MS` / `WIDESPREAD_WINDOW_SECS` | market loop cadence / meter window |
 | `WIDESPREAD_QVAC_MODEL` | gguf URL, `repo::file.gguf`, or local path for qvac-local |
 | `WIDESPREAD_ANYONE_METRICS_URL` | anyone-relay prometheus endpoint |
-| `WIDESPREAD_<NAME>_IMAGE` | container-mode image refs for every network (`GOLEM`, `MYST`, `BTFS`, `ANYONE`, `STORJ`, `HOSTD`, `THETA`, `AIOZ`, `HOPRD`, `NOSANA`, `SENTINEL`, `INFERNET`) — must be digest-pinned (`image@sha256:…`); host binary is the default where one exists |
+| `WIDESPREAD_<NAME>_IMAGE` | container-mode image refs (`GOLEM`, `MYST`, `BTFS`, `ANYONE`, `STORJ`, `HOSTD`, `THETA`, `AIOZ`, `HOPRD`, `NOSANA`, `SENTINEL`, `INFERNET`, `BEE`, `ARWEAVE`, `NKN`) — must be digest-pinned (`image@sha256:…`); host binary is the default where one exists |
 | `WIDESPREAD_TEQUILAPI` / `WIDESPREAD_YAGNA_API` / `BTFS_API_URL` | daemon API overrides |
 | `WIDESPREAD_STORJ_API` / `WIDESPREAD_STORJ_WALLET` | storagenode dashboard base + payout wallet |
 | `WIDESPREAD_HOSTD_API` / `HOSTD_API_PASSWORD` | hostd API base + basic-auth password |
@@ -119,6 +125,12 @@ result-proof format). REGISTER carries `sig` = Ed25519 over
 | `WIDESPREAD_INFERNET_URL` | infernet node API base (`:4000`) |
 | `WIDESPREAD_FILECOIN_PDP_API_URL` / `WIDESPREAD_FILECOIN_PDP_PROVIDER` | PDP proof endpoint + provider id |
 | `WIDESPREAD_NETMIND_API_KEY` / `WIDESPREAD_NETMIND_NODE` / `WIDESPREAD_NETMIND_API` | NetMind account token + machine node_name + API base |
+| `WIDESPREAD_BEE_API` | bee node API base (`:1633`) |
+| `WIDESPREAD_AUTONOMI_CLI` / `WIDESPREAD_AUTONOMI_REWARDS_ADDRESS` / `WIDESPREAD_AUTONOMI_METRICS_URL` | antctl binary + rewards address + metrics scrape |
+| `WIDESPREAD_AKASH_PROVIDER_URL` / `WIDESPREAD_AKASH_ADDRESS` | provider `:8443` status base + akash1 address |
+| `WIDESPREAD_ARWEAVE_API` | arweave node API base (`:1984`) |
+| `WIDESPREAD_GAIANET_CLI` / `WIDESPREAD_GAIANET_NODE` / `WIDESPREAD_GAIANET_API` | gaianet CLI + node id + local API (`:8080`) |
+| `WIDESPREAD_NKN_API` / `WIDESPREAD_NKN_WALLET` | nknd dashboard base (`:30003`) + beneficiary wallet |
 | `TASK_HANDLER` | JSON map of task domain → shell command |
 | `WIDESPREAD_LOG_LEVEL` | debug/info/warn/error |
 

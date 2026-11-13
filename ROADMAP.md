@@ -39,6 +39,12 @@ mutable tags are never shipped in defaults.
 | infernet | 402 | inference | `:4000/health` + `/info` + `/api/jobs` listing where exposed; `challenge_only` otherwise (`WIDESPREAD_INFERNET_URL`) |
 | filecoin-pdp | 412 | storage | configured PDP proof endpoint (`WIDESPREAD_FILECOIN_PDP_API_URL` + `_PROVIDER`); `challenge_only` without it |
 | netmind | 410 | compute | account API `api.netmind.ai/v1/rentgpu/machines` (up_time, online_rate, net speeds) |
+| bee | 412 | storage | bee API `:1633` — `/chequebook/cheque` payment proofs + `/reservestate` + `/addresses` |
+| autonomi | 412 | storage | `antctl status --details` + optional prometheus metrics server |
+| akash | 410 | compute | public provider `:8443/status` (leases, inventory, bid orders) |
+| arweave | 412 | storage | `:1984/info` + `/metrics` prometheus |
+| gaianet | 402 | inference | `gaianet info` + `:8080/v1/models`; `challenge_only` for request counts |
+| nkn | 411 | bandwidth | nknd dashboard `:30003` (relay state, neighbors, height) |
 
 ## Operator checklist per network
 
@@ -56,14 +62,23 @@ mutable tags are never shipped in defaults.
 | infernet | infernet-node deployment + `WIDESPREAD_INFERNET_URL` |
 | filecoin-pdp | Curio/PDP stack + `WIDESPREAD_FILECOIN_PDP_API_URL` + `_PROVIDER` |
 | netmind | NetMind account API key (`WIDESPREAD_NETMIND_API_KEY`) + machine `node_name` (`WIDESPREAD_NETMIND_NODE`) |
+| bee | `bee` binary or `WIDESPREAD_BEE_IMAGE`, funded postage/chequebook setup, `WIDESPREAD_BEE_API` override |
+| autonomi | `ant`/`antctl` + registered nodes (`--rewards-address`), `WIDESPREAD_AUTONOMI_REWARDS_ADDRESS`, optional `WIDESPREAD_AUTONOMI_METRICS_URL` |
+| akash | running provider (K8s + AKT escrow — heavy) + `WIDESPREAD_AKASH_PROVIDER_URL` + `WIDESPREAD_AKASH_ADDRESS` |
+| arweave | `arweave` binary + synced weave (heavy storage), `WIDESPREAD_ARWEAVE_API` |
+| gaianet | `gaianet` + registered node/domain, `WIDESPREAD_GAIANET_NODE` + `WIDESPREAD_GAIANET_API` |
+| nkn | `nknd` or `WIDESPREAD_NKN_IMAGE`, funded beneficiary wallet (`WIDESPREAD_NKN_WALLET`), `WIDESPREAD_NKN_API` |
 
 ## Excluded (won't pass the gate, documented why)
 
 | network | reason |
 |---|---|
-| grass / packetstream / dawn | closed consumer agents — no operator-verifiable metering, bandwidth claims unprovable |
-| bittensor / gala | stake/license-gated — payout requires locked capital, not verifiable work |
-| helium / hivemapper | hardware-gated — require vendor devices, not a general runner |
+| grass / packetstream / dawn / meson / traffmonetizer / salad / kuzco / blockcast / titan | closed consumer agents — no operator-verifiable metering, bandwidth claims unprovable |
+| bittensor / gala / pocket / livepeer / fluence / aleph | stake/license-gated — payout requires locked capital, not verifiable work |
+| helium / hivemapper / dimo / geodnet / weatherxm | hardware-gated — require vendor devices, not a general runner |
+| phala | TEE hardware requirement (TDX/SGX) + on-chain registration stake |
+| bacalhau | no reward surface — orchestration framework, not a DePIN payout network |
+| 0g | metering surface unverified — revisit when local API shape is confirmed |
 
 ## Status
 
