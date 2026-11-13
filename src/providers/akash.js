@@ -9,7 +9,17 @@
 // Lease/bid state is on-chain (akash provider bid engine) → upstream
 // refs verifiable via the Akash chain.
 
+import { execFile } from 'node:child_process';
 import { GenericProcessProvider } from './base.js';
+
+function execOut(cmd, args, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(`${cmd} failed: ${(stderr || err.message).slice(0, 300)}`));
+      resolve(stdout || '');
+    });
+  });
+}
 
 export class AkashProvider extends GenericProcessProvider {
   constructor(opts = {}) {
@@ -25,6 +35,80 @@ export class AkashProvider extends GenericProcessProvider {
     });
     this.providerUrl = opts.providerUrl || process.env.WIDESPREAD_AKASH_PROVIDER_URL || '';
     this.address = opts.address || process.env.WIDESPREAD_AKASH_ADDRESS || '';
+    // Requestor CLI — `akt` (preferred, one-command lifecycle) or the
+    // lower-level `provider-services`. WIDESPREAD_AKASH_CLI overrides.
+    this.cli = opts.cli || process.env.WIDESPREAD_AKASH_CLI || 'akt';
+    this.from = opts.from || process.env.WIDESPREAD_AKASH_FROM || '';
+  }
+
+  /** Requestor ops — submit an SDL deployment, query lease/deployment
+   *  state. Akash is scheduler+escrow gated: `deploy` returns the
+   *  deployment seq + provider lease ref; bids/manifest/settlement are
+   *  the chain's own flow. Units report deployments submitted — actual
+   *  compute consumption is proven by the lease's on-chain escrow. */
+  async serve(op, params = {}) {
+    if (op === 'deploy') {
+      const sdl = params.sdl;
+      if (!sdl && !params.file) throw new Error('akash deploy needs params.sdl (YAML string) or params.file (path)');
+      let file = params.file;
+      let tmpDir = null;
+      if (!file) {
+        const { writeFile, mkdtemp } = await import('node:fs/promises');
+        const { tmpdir } = await import('node:os');
+        const path = await import('node:path');
+        tmpDir = await mkdtemp(path.join(tmpdir(), 'widespread-akash-'));
+        file = path.join(tmpDir, 'deploy.yml');
+        await writeFile(file, typeof sdl === 'string' ? sdl : '');
+      }
+      try {
+        const args = ['deploy', file];
+        if (params.bidSelect) args.push('--bid-select', params.bidSelect);
+        if (params.bidTimeout) args.push('--bid-timeout', String(params.bidTimeout));
+        if (this.from) args.push('--from', this.from);
+        const out = await execOut(this.cli, args, 10 * 60 * 1000);
+        const dseq = (out.match(/dseq[:\s=]+(\d+)/i) || [])[1];
+        const lease = (out.match(/(akash1[a-z0-9]+)/i) || [])[1];
+        return {
+          result: { file, dseq: dseq || null, provider: lease || null, output: out.slice(-2000) },
+          units: { deployments_submitted: 1 },
+          upstream_refs: [
+            ...(dseq ? [`akash:dseq:${dseq}`] : []),
+            ...(lease ? [`akash:provider:${lease}`] : []),
+          ],
+        };
+      } finally {
+        if (tmpDir) {
+          const { rm } = await import('node:fs/promises');
+          await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+    }
+    if (op === 'status') {
+      const dseq = params.dseq ?? params.deployment;
+      if (!dseq) throw new Error('akash status needs params.dseq');
+      const owner = params.owner || this.address;
+      if (!owner) throw new Error('akash status needs params.owner or WIDESPREAD_AKASH_ADDRESS');
+      // akt has no plain status subcommand; query via provider-services
+      // or the lease API depending on install. Try `akt deployment list`
+      // variants honestly — fail with guidance rather than fabricate.
+      const attempts = [
+        ['deployment', 'list', '--owner', owner],
+        ['lease', 'list', '--owner', owner],
+      ];
+      let lastErr = null;
+      for (const sub of attempts) {
+        try {
+          const out = await execOut(this.cli, sub, 30000);
+          return {
+            result: { dseq, owner, raw: out.slice(0, 4000) },
+            units: {},
+            upstream_refs: [`akash:dseq:${dseq}`],
+          };
+        } catch (e) { lastErr = e; }
+      }
+      throw new Error(`akash status query failed (${lastErr?.message}); install provider-services or use the chain LCD`);
+    }
+    throw new Error(`akash serve('${op}') unsupported — ops: deploy, status`);
   }
 
   async metrics() {

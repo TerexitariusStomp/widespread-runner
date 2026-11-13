@@ -99,4 +99,59 @@ export class NosanaProvider extends GenericProcessProvider {
     }
     return { ok: true, units, upstream_refs: refs, window_secs: windowSecs };
   }
+
+  /** Requestor ops — the node's nosana CLI doubles as the requestor
+   *  client. `submit` posts a job definition (JSON file path or inline
+   *  JSON string) to a market; `status` polls a posted job id.
+   *  Both return the on-chain job reference — completion is proven by
+   *  the nosana indexer, not by this call's return value. */
+  async serve(op, params = {}) {
+    if (op === 'submit') {
+      const def = params.definition ?? params.file;
+      if (!def) throw new Error('nosana submit needs params.definition (JSON) or params.file (path)');
+      const market = params.market || this.market;
+      if (!market) throw new Error('nosana submit needs a market (params.market or WIDESPREAD_NOSANA_MARKET)');
+      // Write inline definitions to a temp file; the CLI only accepts --file.
+      let file = params.file;
+      if (!file) {
+        const { writeFile, mkdtemp, rm } = await import('node:fs/promises');
+        const { tmpdir } = await import('node:os');
+        const path = await import('node:path');
+        const dir = await mkdtemp(path.join(tmpdir(), 'widespread-nosana-'));
+        file = path.join(dir, 'job.json');
+        await writeFile(file, typeof def === 'string' ? def : JSON.stringify(def));
+        this._tmpJobFile = { file, dir };
+      }
+      try {
+        const args = ['job', 'post', '--file', file, '--market', market];
+        // Extra CLI flags pass through verbatim (e.g. ['--wait'], ['--image','x'], ['--timeout','600']).
+        for (const a of params.args || []) args.push(String(a));
+        const out = await execOut(this.cli, args, 120000);
+        const jobId = (out.match(/job[:\s]+([A-Za-z0-9]{32,})/i) || out.match(/([1-9A-HJ-NP-Za-km-z]{64})/) || [])[1];
+        if (!jobId) throw new Error(`nosana job post returned no job id: ${out.slice(0, 200)}`);
+        return {
+          result: { job: jobId, market, posted: true },
+          units: { jobs_submitted: 1 },
+          upstream_refs: [`nosana:${jobId}`],
+        };
+      } finally {
+        if (this._tmpJobFile) {
+          const { rm } = await import('node:fs/promises');
+          await rm(this._tmpJobFile.dir, { recursive: true, force: true }).catch(() => {});
+          this._tmpJobFile = null;
+        }
+      }
+    }
+    if (op === 'status') {
+      const job = params.job || params.jobId;
+      if (!job) throw new Error('nosana status needs params.job');
+      const out = await execOut(this.cli, ['job', 'get', job], 30000);
+      return {
+        result: { job, raw: out.slice(0, 4000) },
+        units: {},
+        upstream_refs: [`nosana:${job}`],
+      };
+    }
+    throw new Error(`nosana serve('${op}') unsupported — ops: submit, status`);
+  }
 }

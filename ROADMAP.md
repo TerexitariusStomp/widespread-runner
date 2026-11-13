@@ -46,6 +46,21 @@ mutable tags are never shipped in defaults.
 | gaianet | 402 | inference | `gaianet info` + `:8080/v1/models`; `challenge_only` for request counts |
 | nkn | 411 | bandwidth | nknd dashboard `:30003` (relay state, neighbors, height) |
 
+## Requestor flows (serve-side submission)
+
+Scheduler-gated networks can't serve bytes on demand — the node instead
+submits the requestor job through the network's own client and returns
+the on-chain job/lease ref as proof. Settlement still flows through our
+escrow: requester pays the node, the node's own wallet/credits pay the
+network.
+
+| network | serve() ops | client | proof ref |
+|---|---|---|---|
+| nosana | `submit` (job def → `nosana job post`), `status` (`job get`) | `@nosana/cli` | `nosana:<job_id>` on-chain |
+| akash | `deploy` (SDL → `akt deploy`), `status` | `akt` / `provider-services` | `akash:dseq:<n>`, `akash:provider:<addr>` |
+| golem | — | `golem-js` requestor is a full SDK app, not a CLI | needs dedicated requestor daemon — **pending** |
+| theta / aioz / ionet / netmind / spheron | — | no public requestor CLI surface | queue-and-prove only via meter challenge path |
+
 ## Operator checklist per network
 
 | network | operator must provide |
@@ -55,7 +70,7 @@ mutable tags are never shipped in defaults.
 | theta-edge | `WIDESPREAD_THETA_IMAGE` (digest), `WIDESPREAD_THETA_PASSWORD`, `~/.edgelauncher` data volume |
 | aioz | `aioznode` binary + `WIDESPREAD_AIOZ_PRIVKEY` (privkey.json), data home |
 | hoprd | `hoprd` binary or `WIDESPREAD_HOPRD_IMAGE`, `HOPRD_API_KEY`, funded safe + open channel |
-| nosana | `@nosana/cli` (`npm i -g`), `WIDESPREAD_NOSANA_MARKET` + `WIDESPREAD_NOSANA_NODE` |
+| nosana | `@nosana/cli` (`npm i -g`), `WIDESPREAD_NOSANA_MARKET` + `WIDESPREAD_NOSANA_NODE`; requestor submits need nosana credits on the node's account |
 | ionet-worker | io.net worker installed by operator + `WIDESPREAD_IONET_DEVICE_ID` |
 | sentinel-dvpn | `sentinel-dvpncli` + `WIDESPREAD_SENTINEL_NODE_ADDR` |
 | spheron | `sphnctl` + fizz node registration + `WIDESPREAD_SPHERON_FIZZ_ID` |
@@ -64,7 +79,7 @@ mutable tags are never shipped in defaults.
 | netmind | NetMind account API key (`WIDESPREAD_NETMIND_API_KEY`) + machine `node_name` (`WIDESPREAD_NETMIND_NODE`) |
 | bee | `bee` binary or `WIDESPREAD_BEE_IMAGE`, funded postage/chequebook setup, `WIDESPREAD_BEE_API` override |
 | autonomi | `ant`/`antctl` + registered nodes (`--rewards-address`), `WIDESPREAD_AUTONOMI_REWARDS_ADDRESS`, optional `WIDESPREAD_AUTONOMI_METRICS_URL` |
-| akash | running provider (K8s + AKT escrow — heavy) + `WIDESPREAD_AKASH_PROVIDER_URL` + `WIDESPREAD_AKASH_ADDRESS` |
+| akash | running provider (K8s + AKT escrow — heavy) + `WIDESPREAD_AKASH_PROVIDER_URL` + `WIDESPREAD_AKASH_ADDRESS`; requestor deploys need `akt` + funded `WIDESPREAD_AKASH_FROM` wallet |
 | arweave | `arweave` binary + synced weave (heavy storage), `WIDESPREAD_ARWEAVE_API` |
 | gaianet | `gaianet` + registered node/domain, `WIDESPREAD_GAIANET_NODE` + `WIDESPREAD_GAIANET_API` |
 | nkn | `nknd` or `WIDESPREAD_NKN_IMAGE`, funded beneficiary wallet (`WIDESPREAD_NKN_WALLET`), `WIDESPREAD_NKN_API` |
