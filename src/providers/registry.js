@@ -1,11 +1,14 @@
 // registry.js — declarative table of every external network the runner can
-// serve. Shipped rows are proven against the LocalChimera port; candidates
-// carry real config but stay disabled until an operator completes the
-// live-smoke + metering verification in ROADMAP.md.
+// serve. All rows with `enabled:true` have real meter implementations in
+// src/providers/*.js — units come from each network's own API/CLI/chain
+// state and fail honestly ({ok:false}) when the daemon is absent.
 //
 // taskType: 402 inference | 410 compute | 411 bandwidth | 412 storage
 // (400–403 are coordinator task-market domains, not resource classes).
-// mode: 'process' (spawn/docker) | 'api' (key-gated) | 'custom' (in-repo).
+// mode: 'process' (spawn/docker) | 'api' (key/config-gated) | 'custom' (in-repo).
+// Supply chain: host binaries preferred; container images are never
+// shipped in defaults — operators set digest-pinned refs via
+// WIDESPREAD_<NAME>_IMAGE.
 
 import { GenericProcessProvider } from './base.js';
 import { warn } from '../log.js';
@@ -13,11 +16,9 @@ import { warn } from '../log.js';
 const TAG = 'registry';
 
 export const PROVIDER_DEFS = [
-  // --- shipped (proven in LocalChimera, real meters) -----------------------
   {
     name: 'golem', taskType: 410, resource_kind: 'compute',
     mode: 'process', binary: 'yagna',
-    // host binary preferred; container mode needs a digest-pinned image via env
     dockerImage: null, imageEnv: 'WIDESPREAD_GOLEM_IMAGE',
     meter_kind: 'yagna-cli+rest', upstream_ref_kind: 'agreement_ids',
     status: 'shipped', enabled: true,
@@ -50,94 +51,97 @@ export const PROVIDER_DEFS = [
     meter_kind: 'proof-of-inference', upstream_ref_kind: 'poi_receipts',
     status: 'shipped', enabled: true,
   },
-
-  // --- candidates: real config, disabled pending live smoke --------------
   {
     name: 'storj', taskType: 412, resource_kind: 'storage',
-    mode: 'process', dockerImage: 'storjlabs/storagenode:latest',
-    dockerArgs: ['-p', '14002:14002', '-p', '28967:28967'],
-    requires: ['docker'],
-    meter_kind: 'sno-api:14002', upstream_ref_kind: 'satellite_ids',
-    status: 'candidate', enabled: false,
+    mode: 'process',
+    dockerImage: null, imageEnv: 'WIDESPREAD_STORJ_IMAGE', // storjlabs/storagenode, digest-pinned
+    dockerArgs: ['-p', '127.0.0.1:14002:14002', '-p', '28967:28967'],
+    requires: ['docker'], // storagenode is container-only upstream
+    meter_kind: 'sno-api:14002', upstream_ref_kind: 'node+satellite_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'sia-hostd', taskType: 412, resource_kind: 'storage',
-    mode: 'process', dockerImage: 'siafoundation/hostd:latest',
-    dockerArgs: ['-p', '9980:9980'],
-    requires: ['docker'],
-    meter_kind: 'hostd-api:9980', upstream_ref_kind: 'contract_ids',
-    status: 'candidate', enabled: false,
+    mode: 'process', binary: 'hostd',
+    dockerImage: null, imageEnv: 'WIDESPREAD_HOSTD_IMAGE', // siafoundation/hostd, digest-pinned
+    dockerArgs: ['-p', '127.0.0.1:9980:9980', '-p', '9981:9981', '-p', '9984:9984'],
+    meter_kind: 'hostd-api:9980', upstream_ref_kind: 'host_key+contract_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'theta-edge', taskType: 410, resource_kind: 'compute',
-    mode: 'process', dockerImage: 'thetalabs/edge-node:latest',
-    dockerArgs: ['-p', '15888:15888'],
-    requires: ['docker'],
-    meter_kind: 'edge-node:15888-or-challenge', upstream_ref_kind: 'job_ids',
-    status: 'candidate', enabled: false,
+    mode: 'process',
+    dockerImage: null, imageEnv: 'WIDESPREAD_THETA_IMAGE', // thetalabsorg/edgelauncher_mainnet, digest-pinned
+    dockerArgs: ['-p', '127.0.0.1:15888:15888', '-p', '127.0.0.1:17888:17888', '-p', '127.0.0.1:17935:17935'],
+    requires: ['docker'], // edgelauncher is container-only upstream
+    meter_kind: 'edgelauncher-rpc:15888', upstream_ref_kind: 'job_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'aioz', taskType: 410, resource_kind: 'compute',
-    mode: 'process', dockerImage: 'aioznetwork/aioznode:latest',
-    binary: 'aioznode',
-    requires: ['docker'],
+    mode: 'process', binary: 'aioznode',
+    dockerImage: null, imageEnv: 'WIDESPREAD_AIOZ_IMAGE',
     meter_kind: 'aioznode-stats-cli', upstream_ref_kind: 'task_ids',
-    status: 'candidate', enabled: false,
+    status: 'shipped', enabled: true,
   },
   {
     name: 'hoprd', taskType: 411, resource_kind: 'bandwidth',
-    mode: 'process', dockerImage: 'gcr.io/hoprassociation/hoprd:stable',
-    dockerArgs: ['-p', '3001:3001'],
-    requires: ['docker', 'apiKey'], // HOPRD_API_KEY env
-    meter_kind: 'hoprd-api:3001', upstream_ref_kind: 'channel_ids',
-    status: 'candidate', enabled: false,
+    mode: 'process', binary: 'hoprd',
+    dockerImage: null, imageEnv: 'WIDESPREAD_HOPRD_IMAGE', // gcr.io/hoprassociation/hoprd, digest-pinned
+    dockerArgs: ['-p', '127.0.0.1:3001:3001', '-p', '9091:9091'],
+    meter_kind: 'hoprd-api:3001', upstream_ref_kind: 'peer+channel_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'nosana', taskType: 410, resource_kind: 'compute',
-    mode: 'process', dockerImage: 'nosana/nosana-node:latest',
-    binary: 'nosana',
-    requires: ['docker'],
-    meter_kind: 'nosana-status-cli', upstream_ref_kind: 'job_ids',
-    status: 'candidate', enabled: false,
+    mode: 'process', binary: 'nosana',
+    dockerImage: null, imageEnv: 'WIDESPREAD_NOSANA_IMAGE',
+    meter_kind: 'nosana-cli+logs', upstream_ref_kind: 'node_address',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'ionet-worker', taskType: 410, resource_kind: 'compute',
-    mode: 'process', dockerImage: null,
-    meter_kind: 'closed-telemetry', upstream_ref_kind: 'none',
-    challengeOnly: true,
-    status: 'candidate', enabled: false,
+    mode: 'api',
+    meter_kind: 'io-explorer-api', upstream_ref_kind: 'device_id',
+    status: 'shipped', enabled: true,
   },
-  {
-    name: 'netmind', taskType: 410, resource_kind: 'compute',
-    mode: 'process', dockerImage: null,
-    meter_kind: 'closed-telemetry', upstream_ref_kind: 'none',
-    challengeOnly: true,
-    status: 'candidate', enabled: false,
-  },
-  // Wave C — need live verification before any config is committed to.
   {
     name: 'sentinel-dvpn', taskType: 411, resource_kind: 'bandwidth',
-    mode: 'api',
-    meter_kind: 'sentinel-api', upstream_ref_kind: 'session_ids',
-    status: 'candidate', enabled: false, wave: 'C',
+    mode: 'process', binary: 'sentinel-dvpncli',
+    dockerImage: null, imageEnv: 'WIDESPREAD_SENTINEL_IMAGE',
+    dockerArgs: ['--cap-add', 'NET_ADMIN'],
+    meter_kind: 'chain-sessions+health-api', upstream_ref_kind: 'session+node_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'spheron', taskType: 410, resource_kind: 'compute',
-    mode: 'api',
-    meter_kind: 'spheron-api', upstream_ref_kind: 'fizz_ids',
-    status: 'candidate', enabled: false, wave: 'C',
+    mode: 'process', binary: 'sphnctl',
+    meter_kind: 'sphnctl-status', upstream_ref_kind: 'fizz_ids',
+    challengeOnly: true, // FN liveness points are dashboard-only
+    status: 'shipped', enabled: true,
   },
   {
     name: 'infernet', taskType: 402, resource_kind: 'inference',
-    mode: 'api',
-    meter_kind: 'infernet-api', upstream_ref_kind: 'delegation_ids',
-    status: 'candidate', enabled: false, wave: 'C',
+    mode: 'process',
+    dockerImage: null, imageEnv: 'WIDESPREAD_INFERNET_IMAGE',
+    dockerArgs: ['-p', '127.0.0.1:4000:4000'],
+    meter_kind: 'infernet-api:4000', upstream_ref_kind: 'job+contract_ids',
+    status: 'shipped', enabled: true,
   },
   {
     name: 'filecoin-pdp', taskType: 412, resource_kind: 'storage',
     mode: 'api',
-    meter_kind: 'pdp-proof', upstream_ref_kind: 'deal_ids',
-    status: 'candidate', enabled: false, wave: 'C',
+    meter_kind: 'pdp-endpoint', upstream_ref_kind: 'provider+proof_ids',
+    status: 'shipped', enabled: true,
+  },
+  // --- candidates: closed telemetry, challenge-only until the network
+    // ships a verifiable metering endpoint ---------------------------------
+  {
+    name: 'netmind', taskType: 410, resource_kind: 'compute',
+    mode: 'api',
+    meter_kind: 'closed-telemetry', upstream_ref_kind: 'none',
+    challengeOnly: true,
+    status: 'candidate', enabled: false,
   },
 ];
 
@@ -152,6 +156,28 @@ const CUSTOM_BUILDERS = {
     new (await import('./btfs.js')).BtfsStorageProvider(opts),
   'qvac-local': async (def, opts) =>
     (await import('../qvac/provider.js')).createQvacProvider(opts),
+  storj: async (def, opts) =>
+    new (await import('./storj.js')).StorjProvider(opts),
+  'sia-hostd': async (def, opts) =>
+    new (await import('./sia.js')).SiaHostdProvider(opts),
+  'theta-edge': async (def, opts) =>
+    new (await import('./theta.js')).ThetaEdgeProvider(opts),
+  aioz: async (def, opts) =>
+    new (await import('./aioz.js')).AiozProvider(opts),
+  hoprd: async (def, opts) =>
+    new (await import('./hoprd.js')).HoprdProvider(opts),
+  nosana: async (def, opts) =>
+    new (await import('./nosana.js')).NosanaProvider(opts),
+  'ionet-worker': async (def, opts) =>
+    new (await import('./ionet.js')).IonetWorkerProvider(opts),
+  'sentinel-dvpn': async (def, opts) =>
+    new (await import('./sentinel.js')).SentinelProvider(opts),
+  spheron: async (def, opts) =>
+    new (await import('./spheron.js')).SpheronProvider(opts),
+  infernet: async (def, opts) =>
+    new (await import('./infernet.js')).InfernetProvider(opts),
+  'filecoin-pdp': async (def, opts) =>
+    new (await import('./filecoin-pdp.js')).FilecoinPdpProvider(opts),
 };
 
 /**

@@ -9,38 +9,48 @@ import { MysteriumProvider } from '../src/providers/mysterium.js';
 import { AnyoneProtocolProvider } from '../src/providers/anyone.js';
 import { BtfsStorageProvider } from '../src/providers/btfs.js';
 import { GolemProvider } from '../src/providers/golem.js';
+import { StorjProvider } from '../src/providers/storj.js';
+import { SiaHostdProvider } from '../src/providers/sia.js';
+import { ThetaEdgeProvider } from '../src/providers/theta.js';
+import { AiozProvider } from '../src/providers/aioz.js';
+import { HoprdProvider } from '../src/providers/hoprd.js';
+import { NosanaProvider } from '../src/providers/nosana.js';
+import { IonetWorkerProvider } from '../src/providers/ionet.js';
+import { SentinelProvider } from '../src/providers/sentinel.js';
+import { SpheronProvider } from '../src/providers/spheron.js';
+import { InfernetProvider } from '../src/providers/infernet.js';
+import { FilecoinPdpProvider } from '../src/providers/filecoin-pdp.js';
 import { getProtocolPayoutAddress, getProtocolClaimant, DEFAULT_PROTOCOL_PAYOUT_ADDRESS } from '../src/providers/address.js';
 
 const REQUIRED = ['name', 'taskType', 'resource_kind', 'mode', 'meter_kind', 'upstream_ref_kind', 'status', 'enabled'];
-const SHIPPED = new Set(['golem', 'mysterium', 'btfs', 'anyone', 'qvac-local']);
+const CANDIDATES = new Set(['netmind']); // closed telemetry — challenge-only
+const DISABLED = new Set(['netmind']);
 
-test('registry rows have all required fields', () => {
+test('registry rows have all required fields and no mutable image tags', () => {
   assert.ok(PROVIDER_DEFS.length >= 10);
   for (const d of PROVIDER_DEFS) {
     for (const k of REQUIRED) assert.ok(k in d, `${d.name} missing ${k}`);
     assert.match(d.mode, /^(process|api|custom)$/);
     assert.match(d.status, /^(shipped|candidate)$/);
     assert.ok([402, 410, 411, 412].includes(d.taskType), `${d.name} bad taskType`);
+    if (d.dockerImage) assert.match(d.dockerImage, /@sha256:/, `${d.name} ships a mutable image tag`);
   }
 });
 
-test('shipped set is exactly the five proven providers and all are enabled', () => {
-  const shipped = PROVIDER_DEFS.filter((d) => d.status === 'shipped').map((d) => d.name);
-  assert.deepEqual(new Set(shipped), SHIPPED);
-  for (const d of PROVIDER_DEFS.filter((x) => x.status === 'shipped')) {
-    assert.equal(d.enabled, true, `${d.name} shipped but disabled`);
-  }
-  for (const d of PROVIDER_DEFS.filter((x) => x.status === 'candidate')) {
-    assert.equal(d.enabled, false, `candidate ${d.name} must stay disabled`);
+test('shipped rows are enabled; only closed-telemetry candidates stay disabled', () => {
+  const candidates = PROVIDER_DEFS.filter((d) => d.status === 'candidate').map((d) => d.name);
+  assert.deepEqual(new Set(candidates), CANDIDATES);
+  for (const d of PROVIDER_DEFS) {
+    assert.equal(d.enabled, !DISABLED.has(d.name), `${d.name} enabled=${d.enabled}`);
   }
 });
 
 test('selectProviders filters by names and enabled', () => {
   assert.equal(selectProviders({ names: ['golem'] }).length, 1);
   assert.equal(selectProviders({ names: ['golem'] })[0].name, 'golem');
-  // candidates excluded unless includeDisabled
-  assert.equal(selectProviders({ names: ['storj'] }).length, 0);
-  assert.equal(selectProviders({ names: ['storj'], includeDisabled: true }).length, 1);
+  // disabled candidates excluded unless includeDisabled
+  assert.equal(selectProviders({ names: ['netmind'] }).length, 0);
+  assert.equal(selectProviders({ names: ['netmind'], includeDisabled: true }).length, 1);
 });
 
 test('listProviders returns the status table', () => {
@@ -129,4 +139,220 @@ test('anyone metrics() reports liveness-only + challenge_only when running', asy
   assert.equal(m.units.running, 1);
   assert.ok(m.units.uptime_secs >= 0);
   assert.equal('bytes_relayed' in m.units, false, 'must not fabricate byte counts');
+});
+
+// --- new-network meters: fixture-verified against documented API shapes --
+
+function stubFetch(routes) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const key = `${init.method || 'GET'} ${String(url)}`;
+    for (const [pattern, resp] of Object.entries(routes)) {
+      if (key.startsWith(pattern)) {
+        return {
+          ok: resp.status === 200,
+          status: resp.status,
+          json: async () => (typeof resp.body === 'string' ? JSON.parse(resp.body) : resp.body),
+          text: async () => (typeof resp.body === 'string' ? resp.body : JSON.stringify(resp.body)),
+        };
+      }
+    }
+    return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+  };
+  return () => { globalThis.fetch = real; };
+}
+
+test('storj metrics() reads the SNO dashboard', async () => {
+  const restore = stubFetch({
+    'GET http://sno.test/api/sno/satellites': { status: 200, body: { bandwidthSummary: 1234, satellites: [{ id: 'satA' }] } },
+    'GET http://sno.test/api/sno': { status: 200, body: { nodeID: 'node1', diskSpace: { used: 999 }, satellites: [{ id: 'satA', disqualified: null }] } },
+  });
+  try {
+    const p = new StorjProvider({ api: 'http://sno.test', dockerImage: 'x@sha256:0' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.bytes_stored, 999);
+    assert.equal(m.units.bytes_served, 1234);
+    assert.ok(m.upstream_refs.includes('storj:node1'));
+    assert.ok(m.upstream_refs.includes('storj-sat:satA'));
+  } finally { restore(); }
+});
+
+test('storj metrics() fails honestly when dashboard is down', async () => {
+  const p = new StorjProvider({ api: 'http://127.0.0.1:1' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+  assert.match(m.error, /storj dashboard unreachable/);
+});
+
+test('sia metrics() reads hostd prometheus + state + contracts', async () => {
+  const restore = stubFetch({
+    'GET http://hostd.test/api/state/host': { status: 200, body: { publicKey: 'ed25519:abc' } },
+    'GET http://hostd.test/api/metrics': { status: 200, body: 'hostd_storage_contract_bytes 4096\nhostd_contracts_active 3\n' },
+    'POST http://hostd.test/api/contracts': { status: 200, body: { contracts: [{ id: 'c1' }, { id: 'c2' }] } },
+  });
+  try {
+    const p = new SiaHostdProvider({ api: 'http://hostd.test', password: 'x' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.bytes_stored, 4096);
+    assert.equal(m.units.contracts, 3);
+    assert.ok(m.upstream_refs.includes('sia:ed25519:abc'));
+    assert.ok(m.upstream_refs.includes('sia:c1'));
+  } finally { restore(); }
+});
+
+test('sia metrics() fails honestly when hostd is down', async () => {
+  const p = new SiaHostdProvider({ api: 'http://127.0.0.1:1', password: 'x' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('theta metrics() counts completed/rewarded edge jobs', async () => {
+  const jobs = { status: 'success', body: [
+    { id: 'j1', status: 'completed', reward_amount: '0' },
+    { id: 'j2', status: 'rewarded', reward_amount: '200' },
+    { id: 'j3', status: 'errored' },
+  ] };
+  const restore = stubFetch({
+    'POST http://theta.test/rpc': { status: 200, body: { jsonrpc: '2.0', id: 1, result: jobs } },
+    'POST http://core.test/rpc': { status: 200, body: { jsonrpc: '2.0', id: 1, result: { address: '0xnode' } } },
+  });
+  try {
+    const p = new ThetaEdgeProvider({ launcherRpc: 'http://theta.test', coreRpc: 'http://core.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.jobs, 6); // 2 good jobs × 3 job types
+    assert.equal(m.units.rewarded_jobs, 3);
+    assert.equal(m.units.reward_wei, 600);
+    assert.ok(m.upstream_refs.includes('theta:j1'));
+  } finally { restore(); }
+});
+
+test('theta metrics() fails honestly when node is down', async () => {
+  const p = new ThetaEdgeProvider({ launcherRpc: 'http://127.0.0.1:1', coreRpc: 'http://127.0.0.1:1' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('hoprd metrics() reads prometheus + channels + addresses', async () => {
+  const restore = stubFetch({
+    'GET http://hopr.test/api/v3/account/addresses': { status: 200, body: { hopr: '12D3KooWpeer' } },
+    'GET http://hopr.test/api/v3/channels': { status: 200, body: { outgoing: [{ id: 'ch1' }], incoming: [{ id: 'ch2' }] } },
+    'GET http://hopr.test/api/v3/node/metrics': { status: 200, body: 'hopr_packets_forwarded 42\nhopr_bytes_relayed 2048\n' },
+  });
+  try {
+    const p = new HoprdProvider({ api: 'http://hopr.test', apiKey: 'k' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.channels, 2);
+    assert.equal(m.units.packets, 42);
+    assert.equal(m.units.bytes_relayed, 2048);
+    assert.ok(m.upstream_refs.includes('hopr:12D3KooWpeer'));
+  } finally { restore(); }
+});
+
+test('hoprd metrics() fails honestly when API is down', async () => {
+  const p = new HoprdProvider({ api: 'http://127.0.0.1:1' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('ionet metrics() reads the public IO explorer', async () => {
+  const restore = stubFetch({
+    'GET http://io.test/v1/io-explorer/devices/dev1/details': { status: 200, body: { uptime: 98.5, traffic_transmitted: 777, total_jobs: 9, status: 'online' } },
+  });
+  try {
+    const p = new IonetWorkerProvider({ deviceId: 'dev1', apiUrl: 'http://io.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.uptime_pct, 98.5);
+    assert.equal(m.units.bytes_served, 777);
+    assert.equal(m.units.jobs, 9);
+    assert.deepEqual(m.upstream_refs, ['ionet:dev1']);
+  } finally { restore(); }
+});
+
+test('ionet metrics() fails honestly without a device id', async () => {
+  const p = new IonetWorkerProvider({ deviceId: '' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+  assert.match(m.error, /DEVICE_ID/);
+});
+
+test('infernet metrics() reports health + jobs where exposed', async () => {
+  const restore = stubFetch({
+    'GET http://inf.test/health': { status: 200, body: { status: 'healthy' } },
+    'GET http://inf.test/info': { status: 200, body: { coordinator: '0xcoord', wallet: '0xw' } },
+    'GET http://inf.test/api/jobs': { status: 200, body: [{ id: 'job1', status: 'complete' }, { id: 'job2', status: 'running' }] },
+  });
+  try {
+    const p = new InfernetProvider({ api: 'http://inf.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.healthy, 1);
+    assert.equal(m.units.jobs, 2);
+    assert.equal(m.units.jobs_completed, 1);
+    assert.ok(m.upstream_refs.includes('infernet:0xcoord'));
+    assert.equal('challenge_only' in m, false);
+  } finally { restore(); }
+});
+
+test('infernet metrics() marks challenge_only when no job list exists', async () => {
+  const restore = stubFetch({
+    'GET http://inf.test/health': { status: 200, body: { status: 'healthy' } },
+  });
+  try {
+    const p = new InfernetProvider({ api: 'http://inf.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.healthy, 1);
+    assert.equal(m.challenge_only, true);
+    assert.ok(!('jobs' in m.units), 'must not fabricate job counts');
+  } finally { restore(); }
+});
+
+test('filecoin-pdp metrics() reads a configured proof endpoint', async () => {
+  const restore = stubFetch({
+    'GET http://pdp.test/status': { status: 200, body: { proofs: 5, data_sets: 2, bytes_stored: 8192, deal_ids: ['d1'] } },
+  });
+  try {
+    const p = new FilecoinPdpProvider({ apiUrl: 'http://pdp.test/status', providerId: 'f0p1' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.proofs, 5);
+    assert.equal(m.units.bytes_stored, 8192);
+    assert.ok(m.upstream_refs.includes('filecoin-pdp:f0p1'));
+    assert.ok(m.upstream_refs.includes('filecoin-pdp:d1'));
+  } finally { restore(); }
+});
+
+test('filecoin-pdp metrics() fails honestly without an endpoint', async () => {
+  const p = new FilecoinPdpProvider({ apiUrl: '', providerId: 'f0p1' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('aioz metrics() fails honestly when the CLI is absent', async () => {
+  const p = new AiozProvider({ cli: 'aioznode-nonexistent-xyz' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('sentinel metrics() fails honestly without a node address', async () => {
+  const p = new SentinelProvider({ nodeAddr: '', cli: 'sentinel-dvpncli-nonexistent' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('nosana metrics() fails honestly when CLI + node are absent', async () => {
+  const p = new NosanaProvider({ cli: 'nosana-nonexistent-xyz', nodeAddress: '' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
+});
+
+test('spheron metrics() fails honestly when sphnctl is absent', async () => {
+  const p = new SpheronProvider({ cli: 'sphnctl-nonexistent-xyz', fizzId: '' });
+  const m = await p.metrics();
+  assert.equal(m.ok, false);
 });

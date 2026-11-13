@@ -48,11 +48,23 @@ cannot attest new commits.
 | btfs | 412 | storage | local API `:5001` | shipped |
 | anyone | 411 | bandwidth | metrics scrape or `challenge_only` | shipped |
 | qvac-local | 402 | inference | proof-of-inference receipts | shipped |
-| storj, sia-hostd, theta-edge, aioz, hoprd, nosana, ionet-worker, netmind, sentinel-dvpn, spheron, infernet, filecoin-pdp | 402–412 | various | see `ROADMAP.md` | candidate (`enabled:false`) |
+| storj | 412 | storage | SNO dashboard `:14002` | shipped |
+| sia-hostd | 412 | storage | hostd `:9980` prometheus + contracts | shipped |
+| theta-edge | 410 | compute | edgelauncher RPC `:15888` | shipped |
+| aioz | 410 | compute | `aioznode stats` / `reward balance` | shipped |
+| hoprd | 411 | bandwidth | `:3001/api/v3` prometheus + channels | shipped |
+| nosana | 410 | compute | `nosana node view` + job logs | shipped |
+| ionet-worker | 410 | compute | public IO Explorer API | shipped |
+| sentinel-dvpn | 411 | bandwidth | on-chain sessions + health API | shipped |
+| spheron | 410 | compute | `sphnctl fizz status` (`challenge_only` points) | shipped |
+| infernet | 402 | inference | `:4000` health/info/jobs | shipped |
+| filecoin-pdp | 412 | storage | configured PDP proof endpoint | shipped |
+| netmind | 410 | compute | closed telemetry | candidate (`enabled:false`) |
 
 Every `metrics()` fails honestly — unreachable daemons return
-`{ok:false, error}`, never fabricated units. Candidates need a live
-smoke + meter verification before being enabled (`ROADMAP.md`).
+`{ok:false, error}`, never fabricated units. Operator-side setup per
+network is in `ROADMAP.md`; enabling a network on a host without its
+daemon is safe (it just reports unavailable).
 
 ## Volunteer mode
 
@@ -93,8 +105,19 @@ result-proof format). REGISTER carries `sig` = Ed25519 over
 | `WIDESPREAD_POLL_MS` / `WIDESPREAD_WINDOW_SECS` | market loop cadence / meter window |
 | `WIDESPREAD_QVAC_MODEL` | gguf URL, `repo::file.gguf`, or local path for qvac-local |
 | `WIDESPREAD_ANYONE_METRICS_URL` | anyone-relay prometheus endpoint |
-| `WIDESPREAD_GOLEM_IMAGE` / `WIDESPREAD_MYST_IMAGE` / `WIDESPREAD_BTFS_IMAGE` / `WIDESPREAD_ANYONE_IMAGE` | container-mode image refs — must be digest-pinned (`image@sha256:…`); host binary is the default |
+| `WIDESPREAD_<NAME>_IMAGE` | container-mode image refs for every network (`GOLEM`, `MYST`, `BTFS`, `ANYONE`, `STORJ`, `HOSTD`, `THETA`, `AIOZ`, `HOPRD`, `NOSANA`, `SENTINEL`, `INFERNET`) — must be digest-pinned (`image@sha256:…`); host binary is the default where one exists |
 | `WIDESPREAD_TEQUILAPI` / `WIDESPREAD_YAGNA_API` / `BTFS_API_URL` | daemon API overrides |
+| `WIDESPREAD_STORJ_API` / `WIDESPREAD_STORJ_WALLET` | storagenode dashboard base + payout wallet |
+| `WIDESPREAD_HOSTD_API` / `HOSTD_API_PASSWORD` | hostd API base + basic-auth password |
+| `WIDESPREAD_THETA_RPC` / `WIDESPREAD_THETA_CORE_RPC` / `WIDESPREAD_THETA_PASSWORD` | edgelauncher/edgecore RPC bases + node password |
+| `WIDESPREAD_AIOZ_CLI` / `WIDESPREAD_AIOZ_PRIVKEY` | aioz CLI binary name + privkey.json path |
+| `WIDESPREAD_HOPRD_API` / `HOPRD_API_KEY` | hoprd REST base + api token |
+| `WIDESPREAD_NOSANA_CLI` / `WIDESPREAD_NOSANA_NODE` / `WIDESPREAD_NOSANA_MARKET` | nosana CLI, node address, market to join |
+| `WIDESPREAD_IONET_DEVICE_ID` / `WIDESPREAD_IONET_EXPLORER` | io.net worker device id + explorer base |
+| `WIDESPREAD_SENTINEL_NODE_ADDR` / `WIDESPREAD_SENTINEL_RPC` / `WIDESPREAD_SENTINEL_HEALTH_API` | sentinel node addr + RPC + health API base |
+| `WIDESPREAD_SPHERON_CLI` / `WIDESPREAD_SPHERON_FIZZ_ID` | sphnctl binary + fizz node id |
+| `WIDESPREAD_INFERNET_URL` | infernet node API base (`:4000`) |
+| `WIDESPREAD_FILECOIN_PDP_API_URL` / `WIDESPREAD_FILECOIN_PDP_PROVIDER` | PDP proof endpoint + provider id |
 | `TASK_HANDLER` | JSON map of task domain → shell command |
 | `WIDESPREAD_LOG_LEVEL` | debug/info/warn/error |
 
