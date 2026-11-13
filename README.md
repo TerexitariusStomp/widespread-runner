@@ -59,7 +59,7 @@ cannot attest new commits.
 | spheron | 410 | compute | `sphnctl fizz status` (`challenge_only` points) | shipped |
 | infernet | 402 | inference | `:4000` health/info/jobs | shipped |
 | filecoin-pdp | 412 | storage | configured PDP proof endpoint | shipped |
-| netmind | 410 | compute | closed telemetry | candidate (`enabled:false`) |
+| netmind | 410 | compute | account machines API (`WIDESPREAD_NETMIND_API_KEY` + `_NODE`) | shipped |
 
 Every `metrics()` fails honestly — unreachable daemons return
 `{ok:false, error}`, never fabricated units. Operator-side setup per
@@ -118,6 +118,7 @@ result-proof format). REGISTER carries `sig` = Ed25519 over
 | `WIDESPREAD_SPHERON_CLI` / `WIDESPREAD_SPHERON_FIZZ_ID` | sphnctl binary + fizz node id |
 | `WIDESPREAD_INFERNET_URL` | infernet node API base (`:4000`) |
 | `WIDESPREAD_FILECOIN_PDP_API_URL` / `WIDESPREAD_FILECOIN_PDP_PROVIDER` | PDP proof endpoint + provider id |
+| `WIDESPREAD_NETMIND_API_KEY` / `WIDESPREAD_NETMIND_NODE` / `WIDESPREAD_NETMIND_API` | NetMind account token + machine node_name + API base |
 | `TASK_HANDLER` | JSON map of task domain → shell command |
 | `WIDESPREAD_LOG_LEVEL` | debug/info/warn/error |
 

@@ -134,14 +134,11 @@ export const PROVIDER_DEFS = [
     meter_kind: 'pdp-endpoint', upstream_ref_kind: 'provider+proof_ids',
     status: 'shipped', enabled: true,
   },
-  // --- candidates: closed telemetry, challenge-only until the network
-    // ships a verifiable metering endpoint ---------------------------------
   {
     name: 'netmind', taskType: 410, resource_kind: 'compute',
     mode: 'api',
-    meter_kind: 'closed-telemetry', upstream_ref_kind: 'none',
-    challengeOnly: true,
-    status: 'candidate', enabled: false,
+    meter_kind: 'netmind-machines-api', upstream_ref_kind: 'node_name',
+    status: 'shipped', enabled: true, // needs WIDESPREAD_NETMIND_API_KEY + _NODE
   },
 ];
 
@@ -178,6 +175,8 @@ const CUSTOM_BUILDERS = {
     new (await import('./infernet.js')).InfernetProvider(opts),
   'filecoin-pdp': async (def, opts) =>
     new (await import('./filecoin-pdp.js')).FilecoinPdpProvider(opts),
+  netmind: async (def, opts) =>
+    new (await import('./netmind.js')).NetmindProvider(opts),
 };
 
 /**

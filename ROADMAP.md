@@ -38,6 +38,7 @@ mutable tags are never shipped in defaults.
 | spheron | 410 | compute | `sphnctl fizz status`; `challenge_only` — FN points are dashboard-only (`WIDESPREAD_SPHERON_FIZZ_ID`) |
 | infernet | 402 | inference | `:4000/health` + `/info` + `/api/jobs` listing where exposed; `challenge_only` otherwise (`WIDESPREAD_INFERNET_URL`) |
 | filecoin-pdp | 412 | storage | configured PDP proof endpoint (`WIDESPREAD_FILECOIN_PDP_API_URL` + `_PROVIDER`); `challenge_only` without it |
+| netmind | 410 | compute | account API `api.netmind.ai/v1/rentgpu/machines` (up_time, online_rate, net speeds) |
 
 ## Operator checklist per network
 
@@ -54,12 +55,7 @@ mutable tags are never shipped in defaults.
 | spheron | `sphnctl` + fizz node registration + `WIDESPREAD_SPHERON_FIZZ_ID` |
 | infernet | infernet-node deployment + `WIDESPREAD_INFERNET_URL` |
 | filecoin-pdp | Curio/PDP stack + `WIDESPREAD_FILECOIN_PDP_API_URL` + `_PROVIDER` |
-
-## Candidates (metered-code N/A — closed telemetry)
-
-| network | blocker to pass the gate |
-|---|---|
-| netmind | telemetry is account-console only; no local or public meter. `challengeOnly` — flip `enabled:true` only if NetMind ships a verifiable endpoint. |
+| netmind | NetMind account API key (`WIDESPREAD_NETMIND_API_KEY`) + machine `node_name` (`WIDESPREAD_NETMIND_NODE`) |
 
 ## Excluded (won't pass the gate, documented why)
 

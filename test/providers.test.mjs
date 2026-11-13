@@ -20,11 +20,12 @@ import { SentinelProvider } from '../src/providers/sentinel.js';
 import { SpheronProvider } from '../src/providers/spheron.js';
 import { InfernetProvider } from '../src/providers/infernet.js';
 import { FilecoinPdpProvider } from '../src/providers/filecoin-pdp.js';
+import { NetmindProvider } from '../src/providers/netmind.js';
 import { getProtocolPayoutAddress, getProtocolClaimant, DEFAULT_PROTOCOL_PAYOUT_ADDRESS } from '../src/providers/address.js';
 
 const REQUIRED = ['name', 'taskType', 'resource_kind', 'mode', 'meter_kind', 'upstream_ref_kind', 'status', 'enabled'];
-const CANDIDATES = new Set(['netmind']); // closed telemetry — challenge-only
-const DISABLED = new Set(['netmind']);
+const CANDIDATES = new Set(); // every row ships with a real meter
+const DISABLED = new Set();
 
 test('registry rows have all required fields and no mutable image tags', () => {
   assert.ok(PROVIDER_DEFS.length >= 10);
@@ -48,8 +49,8 @@ test('shipped rows are enabled; only closed-telemetry candidates stay disabled',
 test('selectProviders filters by names and enabled', () => {
   assert.equal(selectProviders({ names: ['golem'] }).length, 1);
   assert.equal(selectProviders({ names: ['golem'] })[0].name, 'golem');
-  // disabled candidates excluded unless includeDisabled
-  assert.equal(selectProviders({ names: ['netmind'] }).length, 0);
+  // enabled rows select directly; includeDisabled returns the same set
+  assert.equal(selectProviders({ names: ['netmind'] }).length, 1);
   assert.equal(selectProviders({ names: ['netmind'], includeDisabled: true }).length, 1);
 });
 
@@ -355,4 +356,42 @@ test('spheron metrics() fails honestly when sphnctl is absent', async () => {
   const p = new SpheronProvider({ cli: 'sphnctl-nonexistent-xyz', fizzId: '' });
   const m = await p.metrics();
   assert.equal(m.ok, false);
+});
+
+test('netmind metrics() finds the operator machine in the pool', async () => {
+  const restore = stubFetch({
+    'GET http://nm.test/v1/rentgpu/machines': { status: 200, body: [
+      { node_name: 'other-node', up_time: 10, online_rate: 1.0 },
+      { node_name: 'my-node', up_time: 764, online_rate: 0.9539, network_upload_speed: 917, gpu_count: 2 },
+    ] },
+  });
+  try {
+    const p = new NetmindProvider({ apiKey: 'k', nodeName: 'my-node', apiUrl: 'http://nm.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, true);
+    assert.equal(m.units.node_uptime_secs, 764);
+    assert.equal(m.units.online_rate, 0.9539);
+    assert.equal(m.units.net_up_mbps, 917);
+    assert.equal(m.units.gpus, 2);
+    assert.deepEqual(m.upstream_refs, ['netmind:my-node']);
+  } finally { restore(); }
+});
+
+test('netmind metrics() fails honestly when the machine leaves the pool', async () => {
+  const restore = stubFetch({
+    'GET http://nm.test/v1/rentgpu/machines': { status: 200, body: [{ node_name: 'other-node' }] },
+  });
+  try {
+    const p = new NetmindProvider({ apiKey: 'k', nodeName: 'gone', apiUrl: 'http://nm.test' });
+    const m = await p.metrics();
+    assert.equal(m.ok, false);
+    assert.match(m.error, /not in netmind pool/);
+  } finally { restore(); }
+});
+
+test('netmind metrics() fails honestly unconfigured', async () => {
+  const m1 = await new NetmindProvider({ apiKey: '', nodeName: 'x' }).metrics();
+  assert.equal(m1.ok, false);
+  const m2 = await new NetmindProvider({ apiKey: 'k', nodeName: '' }).metrics();
+  assert.equal(m2.ok, false);
 });
