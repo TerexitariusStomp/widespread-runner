@@ -89,6 +89,30 @@ JOB_RESULT carries `resultSig` = Ed25519 over
 result-proof format). REGISTER carries `sig` = Ed25519 over
 `widespread-bind:<volunteerId>` binding the node's did:key.
 
+### Resource offers + sessions
+
+Providers that implement `serve()` can sell on-request resources. An
+offer is published in REGISTER only when the operator prices it:
+
+```
+WIDESPREAD_OFFER_<NAME>=<price_near_per_unit>[/<unit>[/<quota_max>]]
+# e.g. WIDESPREAD_OFFER_BTFS=0.001/bytes_month/10737418240
+```
+
+No price config → no offer. Offers are Ed25519-signed
+(`widespread-offer:<id>` over the canonical body) so only the owning
+node can mint them; the coordinator ranks them at `/api/offers` and
+`/api/offers/stats`.
+
+When the coordinator selects the node it sends `SESSION_OPEN` /
+`SESSION_CALL` / `SESSION_CLOSE` over the same WS. Each call routes to
+the provider's `serve(op, params)` — the network's native request path
+(e.g. BTFS `add`/`cat`, bee `/bzz`, gaianet chat completions) — and
+returns metered `units` as a signed tick. On close the node posts a
+final `rcpt://` receipt that settles the requester's escrowed quota.
+Sessions auto-close on quota exhaustion or deadline; failures return
+`ok:false`, never fabricated units.
+
 ## Claims
 
 - **Task markets** → artifact pinned via local BTFS → `POST /api/claims`
@@ -133,6 +157,7 @@ result-proof format). REGISTER carries `sig` = Ed25519 over
 | `WIDESPREAD_NKN_API` / `WIDESPREAD_NKN_WALLET` | nknd dashboard base (`:30003`) + beneficiary wallet |
 | `TASK_HANDLER` | JSON map of task domain → shell command |
 | `WIDESPREAD_LOG_LEVEL` | debug/info/warn/error |
+| `WIDESPREAD_OFFER_<NAME>` | price a provider's resource offer: `<price_near_per_unit>[/<unit>[/<quota_max>]]`; unset = no offer |
 
 `@wllama/wllama` is an optionalDependency — qvac-local reports offline
 honestly when it (or a model) isn't installed.

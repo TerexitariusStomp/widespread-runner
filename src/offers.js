@@ -40,7 +40,7 @@ export function offerConfigFor(name, env = process.env) {
   const [price, unit, quotaMax] = String(raw).split('/');
   if (!price || !Number.isFinite(Number(price)) || Number(price) < 0) return null;
   return {
-    price,
+    price: Number(price),
     unit: unit || null,
     quotaMax: quotaMax !== undefined && quotaMax !== '' ? Number(quotaMax) : undefined,
   };
