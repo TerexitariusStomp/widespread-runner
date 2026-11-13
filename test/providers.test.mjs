@@ -524,3 +524,26 @@ test('autonomi metrics() fails honestly when antctl is absent', async () => {
   const m = await p.metrics();
   assert.equal(m.ok, false);
 });
+
+test('requestor-helper gate: no helper → no offer, honest serve failure', async () => {
+  const { GolemProvider } = await import('../src/providers/golem.js');
+  const g = new GolemProvider({});
+  delete process.env.WIDESPREAD_GOLEM_REQUESTOR;
+  assert.equal(g.offerSpec(), null, 'no helper → no offer advertised');
+  await assert.rejects(() => g.serve('task', {}), /WIDESPREAD_GOLEM_REQUESTOR/);
+  process.env.WIDESPREAD_GOLEM_REQUESTOR = '/bin/false';
+  try {
+    assert.deepEqual(g.offerSpec(), { kind: 'compute' }, 'helper set → offer advertised');
+    await assert.rejects(() => g.serve('task', {}), /exited 1|timed out/);
+  } finally { delete process.env.WIDESPREAD_GOLEM_REQUESTOR; }
+});
+
+test('netmind-infer surface: offerSpec + offer env name', async () => {
+  const { NetmindProvider } = await import('../src/providers/netmind.js');
+  const gpu = new NetmindProvider({ name: 'netmind' });
+  delete process.env.WIDESPREAD_NETMIND_REQUESTOR;
+  assert.equal(gpu.offerSpec(), null, 'gpu surface unserved without helper');
+  const inf = new NetmindProvider({ name: 'netmind-infer', surface: 'infer' });
+  assert.deepEqual(inf.offerSpec(), { kind: 'inference', unit: 'tokens' });
+  await assert.rejects(() => inf.serve('infer', { messages: [] }), /INFER_KEY|inferKey|HTTP/);
+});

@@ -158,6 +158,8 @@ Sessions auto-close on quota exhaustion or deadline; failures return
 | `TASK_HANDLER` | JSON map of task domain → shell command |
 | `WIDESPREAD_LOG_LEVEL` | debug/info/warn/error |
 | `WIDESPREAD_OFFER_<NAME>` | price a provider's resource offer: `<price_near_per_unit>[/<unit>[/<quota_max>]]`; unset = no offer |
+| `WIDESPREAD_<NAME>_REQUESTOR` | path to an operator-run requestor agent for scheduler-gated networks (golem, theta, aioz, ionet, netmind-gpu). Reads `{op,params,session}` JSON on stdin, writes `{result,units,upstream_refs}` on stdout. Unset = no offer advertised |
+| `WIDESPREAD_NETMIND_INFER_KEY` / `WIDESPREAD_NETMIND_INFER_API` | NetMind inference API key + base for the `netmind-infer` provider (`infer` op, OpenAI-compatible) |
 
 `@wllama/wllama` is an optionalDependency — qvac-local reports offline
 honestly when it (or a model) isn't installed.

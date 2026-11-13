@@ -58,8 +58,18 @@ network.
 |---|---|---|---|
 | nosana | `submit` (job def → `nosana job post`), `status` (`job get`) | `@nosana/cli` | `nosana:<job_id>` on-chain |
 | akash | `deploy` (SDL → `akt deploy`), `status` | `akt` / `provider-services` | `akash:dseq:<n>`, `akash:provider:<addr>` |
-| golem | — | `golem-js` requestor is a full SDK app, not a CLI | needs dedicated requestor daemon — **pending** |
-| theta / aioz / ionet / netmind / spheron | — | no public requestor CLI surface | queue-and-prove only via meter challenge path |
+| netmind-infer | `infer` (OpenAI-compat chat → `api.netmind.ai/inference-api/v1`) | HTTPS + `WIDESPREAD_NETMIND_INFER_KEY` | `netmind:<request_id>` |
+| golem / theta / aioz / ionet / netmind-gpu | any op → `serveViaHelper` | `WIDESPREAD_<NAME>_REQUESTOR` operator agent (JSON stdin/stdout) | helper-reported `net:<id>` |
+| spheron | — | `challenge_only` by design (dashboard-only telemetry) | — |
+
+**Requestor-helper contract** (`serveViaHelper` in `base.js`): the env
+var points to an executable that reads one JSON line
+`{op, params, session}` on stdin and writes one JSON response
+`{result?, units?, upstream_refs?}` on stdout. Nonzero exit, timeout
+(10 min), or invalid JSON fails the call honestly. No helper configured
+→ `offerSpec()` returns null → the network never advertises an offer.
+This is how golem-js requestor apps, theta edgecloud clients, or any
+future requestor daemon plug in without custom per-network code.
 
 ## Operator checklist per network
 

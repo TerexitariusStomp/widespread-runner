@@ -100,4 +100,14 @@ export class ThetaEdgeProvider extends GenericProcessProvider {
       window_secs: windowSecs,
     };
   }
+
+  /** Requestor path via operator-run helper (WIDESPREAD_<NAME>_REQUESTOR).
+   *  No helper configured → no offer advertised, sessions never open. */
+  offerSpec() {
+    return this.hasRequestorHelper() ? { kind: this.resourceKind } : null;
+  }
+
+  async serve(op, params, ctx) {
+    return this.serveViaHelper(op, params, ctx);
+  }
 }

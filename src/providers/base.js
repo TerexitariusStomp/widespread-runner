@@ -247,6 +247,59 @@ export class GenericProcessProvider {
     return null;
   }
 
+  /**
+   * Requestor-helper escape hatch for scheduler-gated networks with no
+   * simple CLI (golem-js apps, theta edgecloud clients, etc.). The
+   * operator provides WIDESPREAD_<NAME>_REQUESTOR — an executable that
+   * reads one JSON request {op, params, session} on stdin and writes one
+   * JSON response {result?, units?, upstream_refs?} on stdout. Anything
+   * else (nonzero exit, bad JSON, timeout) fails the call honestly —
+   * no fabricated units. Without the env var, serve() must not be
+   * reachable: offerSpec() returns null below when no helper exists.
+   */
+  requestorHelper() {
+    const envName = `WIDESPREAD_${this.name.toUpperCase().replace(/-/g, '_')}_REQUESTOR`;
+    return process.env[envName] || null;
+  }
+
+  hasRequestorHelper() {
+    return !!this.requestorHelper();
+  }
+
+  async serveViaHelper(op, params = {}, ctx = {}) {
+    const helper = this.requestorHelper();
+    if (!helper) {
+      throw new Error(`${this.name}: no requestor path — set WIDESPREAD_${this.name.toUpperCase().replace(/-/g, '_')}_REQUESTOR to an operator-run requestor agent`);
+    }
+    const { spawn } = await import('node:child_process');
+    const input = JSON.stringify({ op, params, session: ctx.session ? { id: ctx.session.id, requester: ctx.session.requester } : null });
+    return await new Promise((resolve, reject) => {
+      const child = spawn(helper, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let out = '', err = '';
+      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`${this.name}: requestor helper timed out`)); }, 10 * 60 * 1000);
+      child.stdout.on('data', (d) => { out += d; if (out.length > 8 * 1024 * 1024) child.kill('SIGKILL'); });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('error', (e) => { clearTimeout(timer); reject(new Error(`${this.name}: requestor helper spawn failed: ${e.message}`)); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code !== 0) return reject(new Error(`${this.name}: requestor helper exited ${code}: ${err.slice(0, 300)}`));
+        try {
+          const parsed = JSON.parse(out.trim().split('\n').pop());
+          resolve({
+            result: parsed.result ?? null,
+            units: parsed.units || {},
+            upstream_refs: parsed.upstream_refs || [],
+          });
+        } catch {
+          reject(new Error(`${this.name}: requestor helper returned invalid JSON: ${out.slice(0, 200)}`));
+        }
+      });
+      child.stdin.on('error', () => {}); // helper may exit before reading stdin
+      child.stdin.write(input);
+      child.stdin.end();
+    });
+  }
+
   uptimeSecs() {
     return this.startedAt ? Math.floor((Date.now() - this.startedAt) / 1000) : 0;
   }

@@ -141,6 +141,13 @@ export const PROVIDER_DEFS = [
     status: 'shipped', enabled: true, // needs WIDESPREAD_NETMIND_API_KEY + _NODE
   },
   {
+    name: 'netmind-infer', taskType: 402, resource_kind: 'inference',
+    mode: 'api',
+    meter_kind: 'netmind-inference-api', upstream_ref_kind: 'request_id',
+    defaultOpts: { surface: 'infer' },
+    status: 'shipped', enabled: true, // needs WIDESPREAD_NETMIND_API_KEY or _INFER_KEY
+  },
+  {
     name: 'bee', taskType: 412, resource_kind: 'storage',
     mode: 'process', binary: 'bee',
     dockerImage: null, imageEnv: 'WIDESPREAD_BEE_IMAGE', // ethersphere/bee, digest-pinned
@@ -219,7 +226,9 @@ const CUSTOM_BUILDERS = {
   'filecoin-pdp': async (def, opts) =>
     new (await import('./filecoin-pdp.js')).FilecoinPdpProvider(opts),
   netmind: async (def, opts) =>
-    new (await import('./netmind.js')).NetmindProvider(opts),
+    new (await import('./netmind.js')).NetmindProvider({ ...opts, surface: def.defaultOpts?.surface || opts.surface }),
+  'netmind-infer': async (def, opts) =>
+    new (await import('./netmind.js')).NetmindProvider({ ...opts, name: 'netmind-infer', surface: 'infer' }),
   bee: async (def, opts) =>
     new (await import('./bee.js')).BeeProvider(opts),
   autonomi: async (def, opts) =>
