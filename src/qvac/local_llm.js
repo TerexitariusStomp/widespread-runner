@@ -7,6 +7,7 @@
 // faking output.
 
 import { log, warn } from '../log.js';
+import { NativeLLM } from './native_llm.js';
 
 const TAG = 'LocalLLM';
 
@@ -20,6 +21,12 @@ export class LocalLLM {
     this.available = null; // null = not yet checked
     this.started = false;
     this.offlineReason = null;
+    // Backend selection: WIDESPREAD_LLM_BACKEND=auto|native|wllama.
+    // auto prefers the native llama.cpp path (GPU, KV slots, state
+    // export); wllama stays the honest fallback — never faked output.
+    this.backend = config.backend || process.env.WIDESPREAD_LLM_BACKEND || 'auto';
+    this.native = this.backend !== 'wllama' ? new NativeLLM(config) : null;
+    this._usingNative = false;
   }
 
   /** Lazy-load the optional wllama dep. Honest false when absent. */
@@ -47,6 +54,23 @@ export class LocalLLM {
   }
 
   async initialize() {
+    if (this.native) {
+      await this.native.start();
+      if (this.native.started) {
+        this._usingNative = true;
+        this.available = true;
+        log(TAG, `native backend online (${this.native.backend})`);
+        return;
+      }
+      // native unavailable — record why, fall through to wllama only
+      // when allowed; when backend=native there IS no fallback.
+      if (this.backend === 'native') {
+        this.offlineReason = this.native.offlineReason;
+        this.available = false;
+        throw new Error(`local inference unavailable: ${this.offlineReason}`);
+      }
+      warn(TAG, `native backend offline (${this.native.offlineReason}) — trying wllama`);
+    }
     if (!(await this._loadEngine())) {
       throw new Error(`local inference unavailable: ${this.offlineReason}`);
     }
@@ -69,6 +93,7 @@ export class LocalLLM {
   }
 
   async start() {
+    if (this._usingNative) { this.started = true; return; }
     if (!this.wllama) {
       try {
         await this.initialize();
@@ -83,6 +108,8 @@ export class LocalLLM {
 
   async stop() {
     this.started = false;
+    if (this.native) await this.native.stop();
+    this._usingNative = false;
     if (this.wllama) {
       try { await this.wllama.exit(); } catch {}
       this.wllama = null;
@@ -91,6 +118,9 @@ export class LocalLLM {
 
   /** Run a completion. Throws honestly when the engine is offline. */
   async generate(prompt, options = {}) {
+    if (this._usingNative) {
+      return this.native.generate(prompt, options);
+    }
     if (!this.wllama || !this.started) {
       throw new Error(`local inference offline: ${this.offlineReason || 'engine not started'}`);
     }
@@ -109,8 +139,17 @@ export class LocalLLM {
     return {
       started: this.started,
       available: this.available,
+      backend: this._usingNative ? `native:${this.native.backend}` : 'wllama',
+      backendRequested: this.backend,
       offlineReason: this.available === false ? this.offlineReason : null,
       model: this.model || null,
+      native: this.native?.getStatus?.() || null,
     };
+  }
+
+  /** CacheFuse handoff artifact — KV slot state for a same-family
+   * receiver. Honest null when the backend can't export state. */
+  async exportKvState() {
+    return this._usingNative ? this.native.exportKvState() : null;
   }
 }

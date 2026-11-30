@@ -73,8 +73,11 @@ export class QVACInferenceLayer {
     const runInference = () => this._executeInference(request, requestId);
     let result;
     try {
+      // prefix-affinity: juror calls sharing a system/spec prefix queue
+      // adjacent so the same KV slot serves them (the ~4x judge-cost cut)
       result = this._queue
-        ? await this._queue.enqueueWithTimeout(runInference, this.config?.timeout || 300000)
+        ? await this._queue.enqueueWithTimeout(runInference, this.config?.timeout || 300000,
+            { prefixKey: request.prefixKey || request.systemPrompt?.slice(0, 64) })
         : await runInference();
     } finally {
       this.activeRequests.delete(requestId);
@@ -89,12 +92,15 @@ export class QVACInferenceLayer {
         routeId: requestId,
         durationMs: result.latency || 0,
         tokensGenerated: result.tokensGenerated || 0,
+        backend: this.llm.getStatus?.().backend || 'unknown',
+        toks: result.tokensPerSec || 0,
       });
     }
 
     if (this._tokenMeter && result?.success) {
       this._tokenMeter.meter(request.source || requestId, {
         completionTokens: result.tokensGenerated || 0,
+        model: result.model || null,
       });
     }
 

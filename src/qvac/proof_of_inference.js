@@ -33,14 +33,20 @@ export class ProofOfInference {
     return this;
   }
 
-  /** Merkle root over receipt fields (sha256 leaves, sorted — as upstream). */
-  _merkleRoot({ promptHash, outputHash, modelId, timestamp, routeId }) {
+  /** Merkle root over receipt fields (sha256 leaves, sorted — as upstream).
+   * `backend` + `toks` ride as extra leaves: the receipt now commits to
+   * WHICH engine produced the output at what throughput — the evidence
+   * tier EVOLVE/AFTUNE formalized (a receipt can attest "llama-server
+   * CUDA, 41.2 tok/s", not just "a model ran"). */
+  _merkleRoot({ promptHash, outputHash, modelId, timestamp, routeId, backend, toks }) {
     const leaves = [
       Buffer.from(promptHash, 'hex'),
       Buffer.from(outputHash, 'hex'),
       Buffer.from(modelId || 'unknown', 'utf-8'),
       Buffer.from(BigInt(timestamp).toString(16).padStart(64, '0'), 'hex'),
       Buffer.from(routeId || '', 'utf-8'),
+      Buffer.from(backend || 'unknown', 'utf-8'),
+      Buffer.from(String(toks ?? 0), 'utf-8'),
     ].sort(Buffer.compare);
 
     let level = leaves;
@@ -78,12 +84,16 @@ export class ProofOfInference {
   }
 
   /** Generate a hash-chained proof-of-inference receipt. */
-  async generateReceipt({ prompt, output, modelId, routeId, durationMs, tokensGenerated }) {
+  async generateReceipt({ prompt, output, modelId, routeId, durationMs, tokensGenerated,
+                          backend, toks, evidenceTier, tdx }) {
     if (!this.pubkeyHex) await this.init();
     const timestamp = Date.now();
     const promptHash = sha256Hex(prompt || '');
     const outputHash = sha256Hex(output || '');
-    const merkleRoot = this._merkleRoot({ promptHash, outputHash, modelId, timestamp, routeId });
+    const tokRate = toks ?? (tokensGenerated && durationMs
+      ? +(tokensGenerated / (durationMs / 1000)).toFixed(1) : 0);
+    const merkleRoot = this._merkleRoot({ promptHash, outputHash, modelId, timestamp,
+      routeId, backend, toks: tokRate });
     const signature = await this._sign(merkleRoot);
 
     const receipt = {
@@ -101,6 +111,14 @@ export class ProofOfInference {
       chainIndex: this.receiptCount,
       durationMs,
       tokensGenerated,
+      backend: backend || 'unknown',
+      toks: tokRate,
+      // Evidence tier (EVOLVE/AFTUNE semantics): "signed" = operator-key
+      // attestation over the receipt; "tdx-attested" = a TDX quote
+      // binds the receipt to measured execution — set only when a real
+      // quote is supplied, never asserted.
+      evidenceTier: tdx ? 'tdx-attested' : (evidenceTier || 'signed'),
+      ...(tdx ? { tdx } : {}),
     };
 
     this.previousHash = sha256Hex(JSON.stringify(receipt));

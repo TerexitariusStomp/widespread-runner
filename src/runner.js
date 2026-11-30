@@ -26,6 +26,13 @@ export const CFG = {
   pollMs: Number(process.env.POLL_MS || 30000),
   llmBase: process.env.LLM_BASE_URL || '',
   llmKey: process.env.LLM_API_KEY || '',
+  // Egress-filter mode: 'none' = fully sealed (default); 'llm' = join a
+  // dedicated docker network that is INTERNAL (no external routes) so
+  // the sandbox can reach only the qvac-served judge/model sidecar —
+  // kernel-level egress allowlist, not a proxy. LLM_BASE_URL should
+  // point at the sidecar (e.g. http://qvac-llm:8080/v1).
+  egress: process.env.SANDBOX_EGRESS || 'none',
+  llmNet: process.env.SANDBOX_LLM_NET || 'widespread-llm',
   agentDid: process.env.DG_AGENT_DID || '',
   agentKeyB64: process.env.DG_AGENT_KEY_PKCS8_B64 || '',
 };
@@ -44,6 +51,19 @@ export async function fetchBounties() {
 }
 
 // --- Sandboxed execution --------------------------------------------------
+
+/** Ensure the internal LLM-egress network exists. Internal=true means
+ * docker wires no default gateway — containers on it can reach only
+ * other members of the same network (the LLM sidecar). */
+export async function ensureLlmNetwork(name = CFG.llmNet) {
+  try {
+    return await docker.getNetwork(name).inspect();
+  } catch {
+    const net = await docker.createNetwork({ Name: name, Internal: true });
+    log(`llm egress network created: ${name} (internal)`);
+    return net.inspect();
+  }
+}
 
 export async function runInSandbox(taskId, repoUrl, spec) {
   const runDir = join(CFG.workDir, taskId);
@@ -65,7 +85,14 @@ export async function runInSandbox(taskId, repoUrl, spec) {
     JSON.stringify({ taskId, repoUrl, spec }, null, 2),
   );
 
-  // 2. Agent execution inside a sealed container.
+  // 2. Agent execution inside a sealed container. When egress='llm'
+  //    the container joins the internal sidecar network instead of
+  //    'none' — the only thing it can resolve/connect to is the sidecar.
+  let networkMode = 'none';
+  if (CFG.egress === 'llm' && CFG.llmBase) {
+    await ensureLlmNetwork();
+    networkMode = CFG.llmNet;
+  }
   const container = await docker.createContainer({
     Image: CFG.image,
     Cmd: ['/work/run-task.sh', taskId],
@@ -78,7 +105,7 @@ export async function runInSandbox(taskId, repoUrl, spec) {
       `FORGE_BASE=${CFG.forgeBase}`,
     ],
     HostConfig: {
-      NetworkMode: 'none',
+      NetworkMode: networkMode,
       CpuPeriod: 100000,
       CpuQuota: CFG.cpuCores * 100000,
       Memory: CFG.memMb * 1024 * 1024,
@@ -97,7 +124,7 @@ export async function runInSandbox(taskId, repoUrl, spec) {
   stream.pipe(logStream);
 
   await container.start();
-  log(`sandbox ${taskId} started (net=none cpu=${CFG.cpuCores} mem=${CFG.memMb}MB)`);
+  log(`sandbox ${taskId} started (net=${networkMode} cpu=${CFG.cpuCores} mem=${CFG.memMb}MB)`);
 
   // 3. Hard timeout — kill on overrun.
   const timer = setTimeout(() => {

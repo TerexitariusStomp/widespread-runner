@@ -32,17 +32,38 @@ export class InferenceQueue {
       });
   }
 
-  /** Enqueue fn for serialized execution. */
-  enqueue(fn) {
+  /** Enqueue fn for serialized execution. `opts.prefixKey` inserts the
+   * task adjacent to pending tasks sharing the prefix — same-spec juror
+   * calls then run back-to-back on one KV slot instead of thrashing it. */
+  enqueue(fn, opts = {}) {
     this._totalQueued++;
-    const p = new Promise((resolve, reject) => this._pending.push({ fn, resolve, reject }));
+    const p = new Promise((resolve, reject) => {
+      const item = { fn, resolve, reject, prefixKey: opts.prefixKey || null };
+      if (item.prefixKey) {
+        // insert after the last pending item with the same prefixKey
+        let at = -1;
+        for (let i = this._pending.length - 1; i >= 0; i--) {
+          if (this._pending[i].prefixKey === item.prefixKey) { at = i + 1; break; }
+        }
+        if (at >= 0) { this._pending.splice(at, 0, item); return; }
+      }
+      this._pending.push(item);
+    });
     this._next();
     return p;
   }
 
   /** Enqueue with a timeout. */
-  enqueueWithTimeout(fn, timeoutMs = 300000) {
-    return this.enqueue(() => pTimeout(fn(), timeoutMs));
+  enqueueWithTimeout(fn, timeoutMs = 300000, opts = {}) {
+    return this.enqueue(() => pTimeout(fn(), timeoutMs), opts);
+  }
+
+  /** CacheFuse (arXiv 2610.16165): training-free KV handoff between
+   * same-family models. The interpolation itself lives receiver-side —
+   * what we expose is the slot-state artifact NativeLLM can export.
+   * Returns null honestly when no backend can export state. */
+  async kvHandoff(engine) {
+    return engine?.exportKvState?.() ?? null;
   }
 
   getStats() {

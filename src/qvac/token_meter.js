@@ -37,7 +37,7 @@ export class TokenMeter {
     this.countOutput(output);
   }
 
-  meter(source, { promptTokens = 0, completionTokens = 0 } = {}) {
+  meter(source, { promptTokens = 0, completionTokens = 0, model = null } = {}) {
     const maxTokens = this.config.maxTokensPerSource || 100000;
     const currentUsage = (this.sourceUsage || {})[source] || 0;
     const newUsage = currentUsage + promptTokens + completionTokens;
@@ -52,7 +52,51 @@ export class TokenMeter {
     if (promptTokens > 0) this.inputTokens += promptTokens;
     if (completionTokens > 0) this.outputTokens += completionTokens;
 
+    // Attribution ledger — per (source, model) breakdown for the
+    // dashboard; token spend attributable to who asked and what ran.
+    if (!this.attribution) this.attribution = {};
+    const key = `${source}|${model || 'default'}`;
+    const a = this.attribution[key] || { source, model: model || 'default',
+      promptTokens: 0, completionTokens: 0, calls: 0 };
+    a.promptTokens += promptTokens;
+    a.completionTokens += completionTokens;
+    a.calls++;
+    a.lastAt = Date.now();
+    this.attribution[key] = a;
+
     return { allowed: true, usage: newUsage };
+  }
+
+  /** Token-attribution dashboard — per source × model spend breakdown.
+   *  The FDE item: turns token_meter from a running total into an
+   *  attributable ledger (who burned what on which model). */
+  dashboard() {
+    const rows = Object.values(this.attribution || {})
+      .map((a) => ({
+        ...a,
+        cost: a.promptTokens * this.costPerInputToken
+            + a.completionTokens * this.costPerOutputToken,
+      }))
+      .sort((x, y) => (y.promptTokens + y.completionTokens)
+                    - (x.promptTokens + x.completionTokens));
+    const byModel = {};
+    const bySource = {};
+    for (const r of rows) {
+      (byModel[r.model] ||= { promptTokens: 0, completionTokens: 0, calls: 0 });
+      byModel[r.model].promptTokens += r.promptTokens;
+      byModel[r.model].completionTokens += r.completionTokens;
+      byModel[r.model].calls += r.calls;
+      (bySource[r.source] ||= { promptTokens: 0, completionTokens: 0, calls: 0 });
+      bySource[r.source].promptTokens += r.promptTokens;
+      bySource[r.source].completionTokens += r.completionTokens;
+      bySource[r.source].calls += r.calls;
+    }
+    return {
+      total: { inputTokens: this.inputTokens, outputTokens: this.outputTokens,
+        totalCost: this.getTotalCost() },
+      rows, byModel, bySource,
+      estimated: true,
+    };
   }
 
   getTotalCost() {
@@ -63,6 +107,7 @@ export class TokenMeter {
     this.inputTokens = 0;
     this.outputTokens = 0;
     this.sourceUsage = {};
+    this.attribution = {};
   }
 
   getStatus() {
